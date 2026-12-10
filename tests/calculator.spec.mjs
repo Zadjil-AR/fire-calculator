@@ -3,6 +3,9 @@ import { expect, test } from "@playwright/test";
 test("the site loads and calculates a FIRE number from the form", async ({ page }) => {
   const response = await page.goto("./");
   expect(response.ok()).toBe(true);
+  await expect(page.locator('meta[name="viewport"]')).toHaveAttribute(
+    "content", "width=device-width, initial-scale=1"
+  );
   await expect(page.getByRole("heading", { name: "FIRE Calculator" })).toBeVisible();
   await expect(page.getByRole("link", { name: "View On GitHub" })).toHaveAttribute(
     "href", "https://github.com/Zadjil-AR/fire-calculator"
