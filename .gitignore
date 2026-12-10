@@ -1,0 +1,7 @@
+node_modules/
+test-results/
+/.bundle/
+/vendor/bundle/
+/_site/
+/.jekyll-cache/
+/docs/.jekyll-cache/
