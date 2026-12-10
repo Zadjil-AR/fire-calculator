@@ -1,0 +1,9 @@
+theme: jekyll-theme-midnight
+title: FIRE Calculator
+description: Estimate how much you need for financial independence and early retirement.
+url: https://zadjil-ar.github.io
+baseurl: /fire-calculator
+github:
+  repository_url: https://github.com/Zadjil-AR/fire-calculator
+  owner_url: https://github.com/Zadjil-AR
+  owner_name: Zadjil-AR

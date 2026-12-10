@@ -1,0 +1,17 @@
+---
+layout: default
+---
+
+<main>
+  <form id="calculator-form">
+    <label>Annual expenses
+      <input id="expenses" type="number" min="0" step="any" value="40000" required>
+    </label>
+    <label>Withdrawal rate (%)
+      <input id="rate" type="number" min="0.1" step="any" value="4" required>
+    </label>
+    <button type="submit">Calculate</button>
+  </form>
+  <p id="result" aria-live="polite"></p>
+</main>
+<script type="module" src="{{ '/js/app.js' | relative_url }}"></script>
