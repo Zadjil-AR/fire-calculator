@@ -124,7 +124,7 @@ export const groups = [
         kind: "age",
         default: 60,
         min: 16,
-        max: 100,
+        max: 90,
         help: "Use your retirement age or earlier if it is already paid. It only counts from retirement.",
       },
     ],

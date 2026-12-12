@@ -60,6 +60,18 @@ test("other income reduces the target and is bridged until it starts", () => {
   expect(coastFire({ ...scenario, otherIncome: 30000, otherIncomeAge: 60 }).fireNumber).toBe(0);
 });
 
+test("later income cannot increase the target", () => {
+  const scenario = { ...base, currentAge: 59, expectedReturn: 0, statePension: 10000, pensionAge: 65 };
+  const withoutOtherIncome = coastFire(scenario).fireNumber;
+  expect(withoutOtherIncome).toBe(425000);
+  for (const otherIncomeAge of [60, 62, 65, 80, 90, 100]) {
+    expect(coastFire({ ...scenario, otherIncome: 5000, otherIncomeAge }).fireNumber)
+      .toBeLessThanOrEqual(withoutOtherIncome);
+  }
+  expect(coastFire({ ...scenario, otherIncome: 5000, otherIncomeAge: 90 }).fireNumber).toBe(425000);
+  expect(coastFire({ ...scenario, pensionAge: 90, otherIncome: 5000, otherIncomeAge: 65 }).fireNumber).toBe(525000);
+});
+
 test("UK income tax grosses up withdrawals by account type", () => {
   expect([12570, 50270, 100000, 125140, 130000, 150000, 200000].map(incomeTax)).toEqual([0, 7540, 27432, 42516, 44703, 53703, 76203]);
   expect(withdrawalNeeded(25000, 0)).toBe(25000);
@@ -342,6 +354,19 @@ test("age validation exposes dependent errors on commit and rejects decimals", a
     await retirement.blur();
     await expect(retirement).toHaveAccessibleDescription(message);
   }
+});
+
+test("other income start age is limited to 90", async ({ page }) => {
+  await page.goto("./");
+  const age = page.getByLabel("Other income starts at age");
+  await expect(age).toHaveAttribute("max", "90");
+  await age.fill("90");
+  await age.blur();
+  await expect(age).not.toHaveAttribute("aria-invalid");
+  await age.fill("91");
+  await age.blur();
+  await expect(age).toHaveAccessibleDescription(/90 or less/);
+  await expect(page.locator("#results")).toHaveAttribute("data-stale", "");
 });
 
 test("dependent age errors are exposed on both change and focusout", async ({ page }) => {

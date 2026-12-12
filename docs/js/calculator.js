@@ -100,17 +100,20 @@ export function coastFire({
   const retirementIncome = incomeAt(Infinity);
   const ongoingWithdrawal = needAt(Infinity);
   const ongoingTarget = fireNumber(ongoingWithdrawal, withdrawalRate);
-  // Reserve the extra withdrawals needed until each income starts, but never
-  // require more than funding the withdrawal at that age indefinitely.
+  // Consider funding the remaining withdrawal indefinitely at each income start,
+  // plus the reserve for larger withdrawals before that stage.
   const targetAt = (age) => {
     let reserve = 0;
-    let from = age;
+    let need = needAt(age);
+    let target = fireNumber(need, withdrawalRate);
     for (const start of [...new Set(incomes.map((income) => income.age))].sort((a, b) => a - b)) {
-      if (start <= from) continue;
-      reserve += (needAt(from) - ongoingWithdrawal) * (start - from);
-      from = start;
+      if (start <= age) continue;
+      const nextNeed = needAt(start);
+      reserve += (need - nextNeed) * (start - age);
+      target = Math.min(target, fireNumber(nextNeed, withdrawalRate) + reserve);
+      need = nextNeed;
     }
-    return Math.min(fireNumber(needAt(age), withdrawalRate), ongoingTarget + reserve);
+    return target;
   };
   const target = targetAt(retirementAge);
   const coastNumber = coastFireNumber(target, rate, years);
