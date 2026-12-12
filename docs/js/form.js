@@ -140,5 +140,9 @@ export function syncUrl(form) {
     if (raw !== "" && raw !== String(field.default)) params.set(field.id, raw);
   }
   const query = params.toString();
-  history.replaceState(null, "", query ? `?${query}` : window.location.pathname);
+  history.replaceState(
+    null,
+    "",
+    `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`
+  );
 }

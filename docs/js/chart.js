@@ -32,7 +32,7 @@ export function renderChart(container, result, { formatCompact, label }) {
       `<text class="tick" x="${PAD.left - 6}" y="${y(v) + 4}" text-anchor="end">${formatCompact(v)}</text>`
     );
   }
-  const xStep = niceStep(lastAge - firstAge, 5);
+  const xStep = Math.max(1, Math.ceil(niceStep(lastAge - firstAge, 5)));
   const xTicks = [firstAge];
   for (let a = Math.ceil((firstAge + xStep * 0.5) / xStep) * xStep; a < lastAge - xStep * 0.5; a += xStep) xTicks.push(a);
   xTicks.push(lastAge);

@@ -174,6 +174,28 @@ form.addEventListener("focusout", (event) => {
 });
 form.addEventListener("submit", (event) => event.preventDefault());
 
+function revealLoadedErrors() {
+  const errors = readForm(form).errors;
+  for (const field of fields) {
+    if (!errors[field.id]) {
+      touched.delete(field.id);
+      continue;
+    }
+    const group = form.elements[field.id].closest("details");
+    if (group) group.open = true;
+  }
+  showErrors(form, errors, touched);
+}
+
+window.addEventListener("popstate", () => {
+  const values = initialValues();
+  for (const field of fields) form.elements[field.id].value = values[field.id];
+  touched.clear();
+  for (const control of form.querySelectorAll("[name]")) touched.add(control.name);
+  update();
+  revealLoadedErrors();
+});
+
 // Keep the headline number visible on small screens while editing.
 new IntersectionObserver(([entry]) => {
   resultsInView = entry.isIntersecting;
@@ -183,5 +205,4 @@ new IntersectionObserver(([entry]) => {
 // Show problems with values loaded from a shared link straight away.
 for (const control of form.querySelectorAll("[name]")) touched.add(control.name);
 update();
-const initialErrors = readForm(form).errors;
-for (const name of [...touched]) if (!initialErrors[name]) touched.delete(name);
+revealLoadedErrors();

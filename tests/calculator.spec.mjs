@@ -162,6 +162,38 @@ test("shared fractional ages are invalid and a one-year horizon renders", async 
   await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
   await expect(page.locator("#year-table tr")).toHaveCount(2);
   await expect(page.locator("#chart svg")).toBeVisible();
+  expect(await page.locator("#chart .tick[y='212']").allTextContents()).toEqual(["39", "40"]);
+});
+
+test("savings are capped and URL-loaded assumption errors are expanded", async ({ page }) => {
+  await page.goto("./?currentSavings=1000000000");
+  await expect(page.locator("#chart svg")).toBeVisible();
+  await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
+
+  for (const field of ["currentSavings", "monthlyContribution"]) {
+    await page.goto(`./?${field}=1000000001`);
+    await expect(page.locator(`#field-${field}`)).toHaveAccessibleDescription(/1000000000 or less/);
+    await expect(page.locator("#results")).toHaveAttribute("data-stale", "");
+  }
+
+  await page.goto("./?withdrawalRate=0");
+  await expect(page.locator('[data-group="assumptions"]')).toHaveAttribute("open", "");
+  await expect(page.getByLabel("Safe withdrawal rate")).toHaveAccessibleDescription(/0.5 or more/);
+});
+
+test("browser Back restores scenario inputs, results, and the URL fragment", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto("./?monthlyContribution=900");
+
+  await page.locator("#summary-bar").click();
+  await expect(page).toHaveURL(/#results$/);
+  await page.getByLabel("Monthly saving (optional)").fill("400");
+  await expect(page).toHaveURL(/\?monthlyContribution=400#results$/);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\?monthlyContribution=900$/);
+  await expect(page.getByLabel("Monthly saving (optional)")).toHaveValue("900");
+  await expect(page.locator("#status-title")).toHaveText("On track to coast at age 49");
 });
 
 test("incomplete optional numeric input is invalid rather than zero", async ({ page }) => {

@@ -45,6 +45,7 @@ export const groups = [
         kind: "money",
         default: 30000,
         min: 0,
+        max: 1000000000,
         help: "Pensions, ISAs and other long-term investments. Leave out your emergency fund.",
       },
       {
@@ -61,6 +62,7 @@ export const groups = [
         kind: "money",
         default: 0,
         min: 0,
+        max: 1000000000,
         optional: true,
         help: "Used to estimate when you will reach Coast FIRE.",
       },
