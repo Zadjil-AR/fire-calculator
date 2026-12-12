@@ -3,7 +3,13 @@ A Javascript Web page that provides a FIRE calculator with the features that I w
 
 ## Website
 
-The calculator lives in `docs/` and uses the [Midnight Jekyll theme](https://github.com/pages-themes/midnight). Calculation logic is in `docs/js/calculator.js`, and the form behavior is in `docs/js/app.js`. Deployment uses `.github/workflows/pages.yml`; enable Settings → Pages → Source: GitHub Actions.
+The calculator lives in `docs/` and uses the [Midnight Jekyll theme](https://github.com/pages-themes/midnight). It is a Coast FIRE calculator: it shows how much you need invested today to coast to retirement, your progress, when monthly saving gets you there, and a chart of your projected pot. Deployment uses `.github/workflows/pages.yml`; enable Settings → Pages → Source: GitHub Actions.
+
+- `docs/js/calculator.js` – pure calculation logic (all figures in today's money).
+- `docs/js/fields.js` – form schema. Add an input here and it is rendered, validated and saved in the shareable URL automatically.
+- `docs/js/form.js` – renders the form from the schema, validation and URL state.
+- `docs/js/chart.js` – dependency-free SVG chart.
+- `docs/js/app.js` – wires the form to the results.
 
 To preview locally with Ruby 4.0 and Bundler:
 

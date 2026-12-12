@@ -1,21 +1,187 @@
-import { fireNumber } from "./calculator.js";
+import { coastFire } from "./calculator.js";
+import { renderChart } from "./chart.js";
+import { fields } from "./fields.js";
+import { initialValues, readForm, renderForm, setCurrencySymbol, showErrors, syncUrl } from "./form.js";
 
-const form = document.getElementById("calculator-form");
-const result = document.getElementById("result");
+const $ = (id) => document.getElementById(id);
+const form = $("calculator-form");
+const results = $("results");
+const summaryBar = $("summary-bar");
+const touched = new Set();
+let resultsInView = false;
 
-form.addEventListener("submit", (event) => {
-  event.preventDefault();
-  try {
-    const value = fireNumber(
-      parseFloat(document.getElementById("expenses").value),
-      parseFloat(document.getElementById("rate").value)
+renderForm(form, initialValues());
+
+function formatters(currency) {
+  const money = new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 0 });
+  const compact = new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency,
+    notation: "compact",
+    maximumFractionDigits: 1,
+  });
+  const symbol = money.formatToParts(0).find((part) => part.type === "currency").value;
+  return { money: (v) => money.format(v), compact: (v) => compact.format(v), symbol };
+}
+
+const percent = (v, digits = 1) =>
+  new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: digits }).format(v);
+
+function duration(years) {
+  const months = Math.round(years * 12);
+  const y = Math.floor(months / 12);
+  const m = months % 12;
+  const parts = [];
+  if (y) parts.push(`${y} year${y === 1 ? "" : "s"}`);
+  if (m) parts.push(`${m} month${m === 1 ? "" : "s"}`);
+  return parts.join(" ") || "under a month";
+}
+
+function setText(id, text) {
+  $(id).textContent = text;
+}
+
+function listItems(tag, rows) {
+  return rows.map((text) => Object.assign(document.createElement(tag), { textContent: text }));
+}
+
+function status(state, title, body) {
+  $("status").dataset.state = state;
+  setText("status-title", title);
+  setText("status-body", body);
+}
+
+function render(values, r, fmt) {
+  const { money } = fmt;
+  const retireAge = values.retirementAge;
+
+  setText("coast-number", money(r.coastNumber));
+  setText(
+    "coast-caption",
+    `Have this invested today, add nothing more, and it grows to ${money(r.fireNumber)} by age ${retireAge}.`
+  );
+
+  if (r.reachedCoast) {
+    status(
+      "reached",
+      "You've reached Coast FIRE",
+      `Without saving another penny, your ${money(values.currentSavings)} could grow to ` +
+        `${money(r.potWithoutContributions)} by age ${retireAge}, ` +
+        `${money(r.potWithoutContributions - r.fireNumber)} more than you need.`
     );
-    result.textContent = `FIRE number: ${value.toLocaleString(undefined, {
-      style: "currency",
-      currency: "USD",
-      maximumFractionDigits: 0,
-    })}`;
-  } catch (err) {
-    result.textContent = err.message;
+  } else if (r.coastAge !== null && values.monthlyContribution > 0) {
+    status(
+      "on-track",
+      `On track to coast at age ${Math.floor(r.coastAge)}`,
+      `Saving ${money(values.monthlyContribution)} a month, you'd reach Coast FIRE in ` +
+        `${duration(r.coastAge - values.currentAge)}. After that you could stop saving for retirement.`
+    );
+  } else {
+    status(
+      "not-yet",
+      "Not at Coast FIRE yet",
+      `You need ${money(r.shortfall)} more invested today. ` +
+        (values.monthlyContribution > 0
+          ? `At ${money(values.monthlyContribution)} a month you wouldn't get there before age ${retireAge}.`
+          : "Add your monthly saving to see when you could get there.")
+    );
   }
+
+  const filled = Math.min(r.progress, 1);
+  setText("progress-percent", percent(r.progress));
+  $("progress-fill").style.width = `${(filled * 100).toFixed(1)}%`;
+  $("progress-bar").setAttribute("aria-valuenow", Math.round(filled * 100));
+  setText("progress-saved", `${money(values.currentSavings)} invested`);
+  setText("progress-target", `${money(r.coastNumber)} target`);
+
+  const gap = r.potWithoutContributions - r.fireNumber;
+  setText("stat-fire", money(r.fireNumber));
+  setText("stat-fire-note", `${money(values.annualSpending)} ÷ ${values.withdrawalRate}%`);
+  setText("stat-no-contrib", money(r.potWithoutContributions));
+  setText("stat-no-contrib-note", gap >= 0 ? `${money(gap)} spare` : `${money(-gap)} short`);
+  setText("stat-contrib", money(r.potWithContributions));
+  setText("stat-contrib-note", `${money(values.monthlyContribution)} a month for ${r.years} years`);
+  setText("stat-real", percent(r.realRate, 2));
+  setText("stat-real-note", `${values.expectedReturn}% return, ${values.inflation}% inflation`);
+
+  renderChart($("chart"), r, {
+    formatCompact: fmt.compact,
+    label:
+      `Chart from age ${values.currentAge} to ${retireAge}: your pot grows to ${money(r.potWithContributions)}, ` +
+      `compared with the ${money(r.fireNumber)} you need at retirement.`,
+  });
+
+  $("year-table").replaceChildren(
+    ...r.series.map((point) => {
+      const row = document.createElement("tr");
+      if (point.balance >= point.coastRequired) row.className = "is-coasting";
+      row.append(...listItems("td", [Math.round(point.age), money(point.balance), money(point.coastRequired)]));
+      return row;
+    })
+  );
+
+  $("workings").replaceChildren(
+    ...listItems("li", [
+      `Growth after inflation: (1 + ${values.expectedReturn}%) ÷ (1 + ${values.inflation}%) − 1 = ${percent(r.realRate, 2)}`,
+      `FIRE number: ${money(values.annualSpending)} ÷ ${values.withdrawalRate}% = ${money(r.fireNumber)}`,
+      `Coast FIRE number: ${money(r.fireNumber)} ÷ (1 + ${percent(r.realRate, 2)})^${r.years} = ${money(r.coastNumber)}`,
+      r.coastNumber === 0
+        ? "Progress: target already reached because retirement spending is zero."
+        : `Progress: ${money(values.currentSavings)} ÷ ${money(r.coastNumber)} = ${percent(r.progress)}`,
+    ])
+  );
+
+  setText("summary-number", money(r.coastNumber));
+  setText("summary-progress", `${percent(r.progress, 0)} there`);
+}
+
+function update() {
+  const { values, errors } = readForm(form);
+  const fmt = formatters(values.currency);
+  setCurrencySymbol(form, fmt.symbol);
+  showErrors(form, errors, touched);
+  syncUrl(form);
+
+  if (Object.keys(errors).length) {
+    results.dataset.stale = "";
+    setText("summary-number", "–");
+    setText("summary-progress", "Check your inputs");
+  } else {
+    delete results.dataset.stale;
+    render(values, coastFire(values), fmt);
+    results.hidden = false;
+  }
+  summaryBar.hidden = resultsInView || results.hidden;
+}
+
+// Errors appear once a field is committed (change/blur), not on every keystroke.
+form.addEventListener("input", update);
+function touchCommittedField(name) {
+  touched.add(name);
+  const { errors } = readForm(form);
+  for (const field of fields) {
+    if (field.dependsOn?.includes(name) && errors[field.id]) touched.add(field.id);
+  }
+}
+form.addEventListener("change", (event) => {
+  touchCommittedField(event.target.name);
+  update();
 });
+form.addEventListener("focusout", (event) => {
+  if (!event.target.name) return;
+  touchCommittedField(event.target.name);
+  showErrors(form, readForm(form).errors, touched);
+});
+form.addEventListener("submit", (event) => event.preventDefault());
+
+// Keep the headline number visible on small screens while editing.
+new IntersectionObserver(([entry]) => {
+  resultsInView = entry.isIntersecting;
+  summaryBar.hidden = resultsInView || results.hidden;
+}).observe(results);
+
+// Show problems with values loaded from a shared link straight away.
+for (const control of form.querySelectorAll("[name]")) touched.add(control.name);
+update();
+const initialErrors = readForm(form).errors;
+for (const name of [...touched]) if (!initialErrors[name]) touched.delete(name);
