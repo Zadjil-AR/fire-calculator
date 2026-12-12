@@ -10,6 +10,20 @@ function formatMoney(raw) {
   return raw.replace(/^-?\d+/, (digits) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ","));
 }
 
+function moneyFromUrl(raw) {
+  if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(raw)) return raw;
+  const [coefficient, exponent] = String(Number(raw)).split("e");
+  if (exponent === undefined) return coefficient;
+  const negative = coefficient.startsWith("-");
+  const [integer, fraction = ""] = (negative ? coefficient.slice(1) : coefficient).split(".");
+  const digits = integer + fraction;
+  const point = integer.length + Number(exponent);
+  const decimal = point <= 0 ? `0.${"0".repeat(-point)}${digits}`
+    : point >= digits.length ? digits + "0".repeat(point - digits.length)
+    : `${digits.slice(0, point)}.${digits.slice(point)}`;
+  return negative ? `-${decimal}` : decimal;
+}
+
 function rawValue(control, field) {
   const text = control.value.trim();
   return field.kind === "money" ? text.replaceAll(",", "") : text;
@@ -29,6 +43,7 @@ function groupDigits(event) {
     if (formatted[caret] === ",") caret++;
     caret++;
   }
+  if (event.inputType === "deleteContentForward" && formatted[caret] === ",") caret++;
   input.setSelectionRange(caret, caret);
 }
 
@@ -91,7 +106,7 @@ export function initialValues(search = window.location.search) {
     fields.map((field) => {
       const raw = params.get(field.id);
       const valid = field.kind === "select" ? Object.hasOwn(field.options, raw) : raw !== null && raw !== "" && Number.isFinite(Number(raw));
-      return [field.id, valid ? raw : defaultValue(field, currency)];
+      return [field.id, valid ? field.kind === "money" ? moneyFromUrl(raw) : raw : defaultValue(field, currency)];
     })
   );
 }

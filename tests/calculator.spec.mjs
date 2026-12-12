@@ -175,6 +175,45 @@ test("assumptions are tucked away but adjustable, and links restore inputs", asy
   await expect(page.locator("#stat-fire")).toHaveText("$1,142,857");
 });
 
+test("forward delete can pass a money grouping separator", async ({ page }) => {
+  await page.goto("./?currentSavings=1000");
+  const savings = page.getByLabel("Invested today");
+  await savings.focus();
+  await savings.evaluate((input) => input.setSelectionRange(1, 1));
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("Delete");
+  await expect(savings).toHaveValue("100");
+  await expect(page).toHaveURL(/\?currentSavings=100$/);
+});
+
+test("shared scientific-notation money values load as decimal amounts", async ({ page }) => {
+  await page.goto("./?currentSavings=1e5&annualSpending=3.5e4&monthlyContribution=1e-7");
+  await expect(page.getByLabel("Invested today")).toHaveValue("100,000");
+  await expect(page.getByLabel("Yearly spending in retirement")).toHaveValue("35,000");
+  await expect(page.getByLabel("Monthly saving (optional)")).toHaveValue("0.0000001");
+  await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
+  await page.reload();
+  await expect(page.getByLabel("Invested today")).toHaveValue("100,000");
+  await expect(page.getByLabel("Monthly saving (optional)")).toHaveValue("0.0000001");
+});
+
+test("invalid inputs do not overwrite the last valid shared URL", async ({ page }) => {
+  await page.goto("./?currentSavings=1000#results");
+  const savings = page.getByLabel("Invested today");
+  await savings.focus();
+  await savings.evaluate((input) => {
+    input.value = "1,5";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
+  });
+  await savings.blur();
+  await expect(savings).toHaveAccessibleDescription(/Enter a number/);
+  await expect(page).toHaveURL(/\?currentSavings=1000#results$/);
+  await page.getByLabel("Current age").fill("51");
+  await expect(page).toHaveURL(/\?currentSavings=1000#results$/);
+  await savings.fill("1500");
+  await expect(page).toHaveURL(/\?currentAge=51&currentSavings=1500#results$/);
+});
+
 test("invalid input shows an error after leaving the field", async ({ page }) => {
   await page.goto("./");
   const retirement = page.getByLabel("Target retirement age");

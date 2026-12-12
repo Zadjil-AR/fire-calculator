@@ -159,13 +159,13 @@ function update() {
   const fmt = formatters(values.currency);
   setCurrencySymbol(form, fmt.symbol);
   showErrors(form, errors, touched);
-  syncUrl(form);
 
   if (Object.keys(errors).length) {
     results.dataset.stale = "";
     setText("summary-number", "–");
     setText("summary-progress", "Check your inputs");
   } else {
+    syncUrl(form);
     delete results.dataset.stale;
     render(values, coastFire(values), fmt);
     results.hidden = false;
