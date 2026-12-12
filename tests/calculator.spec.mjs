@@ -173,16 +173,21 @@ test("split balances replace the total and restore from a shared link", async ({
   await expect(page.locator("#stat-fire")).toHaveText("£625,000");
 });
 
-test("assumptions are tucked away but adjustable, and links restore inputs", async ({ page }) => {
-  await page.goto("./?inflation=0&currency=USD&annualSpending=40000");
+test("assumptions are adjustable and legacy currency links use GBP", async ({ page }) => {
+  await page.goto("./?inflation=0&currency=USD&annualSpending=40000&statePension=0");
   await expect(page.getByLabel("Inflation")).toBeHidden();
   await page.getByText("Assumptions").click();
   await expect(page.getByLabel("Inflation")).toHaveValue("0");
-  await expect(page.getByLabel("Currency")).toHaveValue("USD");
-  await expect(page.locator("#stat-fire")).toHaveText("$1,000,000");
+  await expect(page.getByLabel("Currency")).toHaveCount(0);
+  await expect(page.getByLabel("Annual State Pension")).toHaveValue("0");
+  await expect(page.locator("#stat-fire")).toHaveText("£1,000,000");
+  await expect(page).not.toHaveURL(/currency=/);
 
   await page.getByLabel("Safe withdrawal rate").fill("3.5");
-  await expect(page.locator("#stat-fire")).toHaveText("$1,142,857");
+  await expect(page.locator("#stat-fire")).toHaveText("£1,142,857");
+  await page.reload();
+  await expect(page.getByLabel("Annual State Pension")).toHaveValue("0");
+  await expect(page.locator("#stat-fire")).toHaveText("£1,142,857");
 });
 
 test("forward delete can pass a money grouping separator", async ({ page }) => {
@@ -212,6 +217,9 @@ test("invalid inputs do not overwrite the last valid shared URL", async ({ page 
   const savings = page.getByLabel("Invested today");
   await savings.focus();
   await savings.evaluate((input) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text", "1,5");
+    input.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData }));
     input.value = "1,5";
     input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
   });
@@ -222,6 +230,34 @@ test("invalid inputs do not overwrite the last valid shared URL", async ({ page 
   await expect(page).toHaveURL(/\?currentSavings=1000#results$/);
   await savings.fill("1500");
   await expect(page).toHaveURL(/\?currentAge=51&currentSavings=1500#results$/);
+});
+
+test("pasting into grouped amounts validates the clipboard text before regrouping", async ({ page, context }) => {
+  await page.goto("./?currentSavings=1000");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const savings = page.getByLabel("Invested today");
+  const paste = async (text, start, end = start) => {
+    await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+    await savings.focus();
+    await savings.evaluate((input, range) => input.setSelectionRange(...range), [start, end]);
+    await page.keyboard.press("Control+V");
+  };
+
+  await paste("2", 2);
+  await expect(savings).toHaveValue("12,000");
+  await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
+  await expect(page).toHaveURL(/\?currentSavings=12000$/);
+
+  await savings.fill("1500");
+  await paste("1,5", 0, 3);
+  await expect(page.locator("#results")).toHaveAttribute("data-stale", "");
+  await expect(page).toHaveURL(/\?currentSavings=1500$/);
+  await savings.fill("1500");
+  await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
+
+  await paste("12,345", 0, 5);
+  await expect(savings).toHaveValue("12,345");
+  await expect(page).toHaveURL(/\?currentSavings=12345$/);
 });
 
 test("invalid input shows an error after leaving the field", async ({ page }) => {

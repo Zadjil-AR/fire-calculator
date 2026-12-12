@@ -7,12 +7,6 @@
 // the default), `dependsOn` (field ids), and `validate(value, values)` returning an error or null.
 // Optional group properties: `collapsible` (shown inside <details>), `description`.
 
-export const CURRENCIES = {
-  GBP: "£ Pound sterling",
-  USD: "$ US dollar",
-  EUR: "€ Euro",
-};
-
 export const groups = [
   {
     id: "you",
@@ -96,7 +90,7 @@ export const groups = [
         default: 12548,
         min: 0,
         max: 1000000,
-        help: "In today's money, rising with inflation. Sterling assumes the full UK rate (£241.30/week in 2026/27). Adjust to your forecast or enter 0 to exclude.",
+        help: "In today's money, rising with inflation. Assumes the full UK rate (£241.30/week in 2026/27). Adjust to your forecast or enter 0 to exclude.",
       },
     ],
   },
@@ -132,13 +126,6 @@ export const groups = [
         min: 0.5,
         max: 10,
         help: "Share of your pot you spend each year. 3–4% is common.",
-      },
-      {
-        id: "currency",
-        label: "Currency",
-        kind: "select",
-        default: "GBP",
-        options: CURRENCIES,
       },
     ],
   },

@@ -1,9 +1,9 @@
-import { CURRENCIES, fields, groups } from "./fields.js";
+import { fields, groups } from "./fields.js";
 
 const SUFFIX = { percent: "%", age: "years" };
 
-function defaultValue(field, currency) {
-  return String(field.id === "statePension" && currency !== "GBP" ? 0 : field.default);
+function defaultValue(field) {
+  return String(field.default);
 }
 
 function formatMoney(raw) {
@@ -32,8 +32,8 @@ function rawValue(control, field) {
 function groupDigits(event) {
   const input = event.target;
   const text = input.value;
-  if (event.inputType === "insertFromPaste" && text.includes(",") &&
-      !/^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(text)) return;
+  if (event.inputType === "insertFromPaste" && input.dataset.invalidPaste) return;
+  delete input.dataset.invalidPaste;
   const prefix = text.slice(0, input.selectionStart).replaceAll(",", "");
   const formatted = formatMoney(text.replaceAll(",", ""));
   if (text === formatted) return;
@@ -81,7 +81,17 @@ function renderField(field, initial) {
       required: !field.optional,
       "aria-describedby": describedBy,
     });
-    if (field.kind === "money") control.addEventListener("input", groupDigits);
+    if (field.kind === "money") {
+      control.addEventListener("paste", (event) => {
+        const text = event.clipboardData.getData("text");
+        if (text.includes(",") && !/^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(text)) {
+          control.dataset.invalidPaste = "true";
+        } else {
+          delete control.dataset.invalidPaste;
+        }
+      });
+      control.addEventListener("input", groupDigits);
+    }
   }
 
   const box = el("div", { class: `input-box kind-${field.kind}` });
@@ -101,12 +111,11 @@ function renderField(field, initial) {
 
 export function initialValues(search = window.location.search) {
   const params = new URLSearchParams(search);
-  const currency = Object.hasOwn(CURRENCIES, params.get("currency")) ? params.get("currency") : "GBP";
   return Object.fromEntries(
     fields.map((field) => {
       const raw = params.get(field.id);
       const valid = field.kind === "select" ? Object.hasOwn(field.options, raw) : raw !== null && raw !== "" && Number.isFinite(Number(raw));
-      return [field.id, valid ? field.kind === "money" ? moneyFromUrl(raw) : raw : defaultValue(field, currency)];
+      return [field.id, valid ? field.kind === "money" ? moneyFromUrl(raw) : raw : defaultValue(field)];
     })
   );
 }
@@ -127,15 +136,7 @@ export function renderForm(form, values) {
       );
     }
   }
-  const { currency, statePension, investmentMode } = form.elements;
-  const field = fields.find((item) => item.id === "statePension");
-  currency.dataset.previous = currency.value;
-  currency.addEventListener("input", () => {
-    if (rawValue(statePension, field) === defaultValue(field, currency.dataset.previous)) {
-      statePension.value = formatMoney(defaultValue(field, currency.value));
-    }
-    currency.dataset.previous = currency.value;
-  });
+  const { investmentMode } = form.elements;
   investmentMode.addEventListener("input", () => setInvestmentMode(form));
   setInvestmentMode(form);
 }
@@ -153,8 +154,8 @@ export function restoreForm(form, values) {
   for (const field of fields) {
     const raw = values[field.id];
     form.elements[field.id].value = field.kind === "money" ? formatMoney(raw) : raw;
+    delete form.elements[field.id].dataset.invalidPaste;
   }
-  form.elements.currency.dataset.previous = values.currency;
   setInvestmentMode(form);
 }
 
@@ -170,8 +171,8 @@ export function readForm(form) {
       values[field.id] = raw;
       continue;
     }
-    const invalidMoney = field.kind === "money" && control.value.trim() &&
-      (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(raw) || formatMoney(raw) !== control.value.trim());
+    const invalidMoney = field.kind === "money" && (control.dataset.invalidPaste ||
+      (control.value.trim() && (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(raw) || formatMoney(raw) !== control.value.trim())));
     if (control.validity.badInput || invalidMoney) {
       errors[field.id] = "Enter a number";
       continue;
@@ -218,7 +219,7 @@ export function syncUrl(form) {
     const control = form.elements[field.id];
     if (control.disabled) continue;
     const raw = rawValue(control, field);
-    if (raw !== "" && raw !== defaultValue(field, form.elements.currency.value)) params.set(field.id, raw);
+    if (raw !== "" && raw !== defaultValue(field)) params.set(field.id, raw);
   }
   const query = params.toString();
   history.replaceState(

@@ -12,7 +12,8 @@ let resultsInView = false;
 
 renderForm(form, initialValues());
 
-function formatters(currency) {
+function formatters() {
+  const currency = "GBP";
   const money = new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 0 });
   const compact = new Intl.NumberFormat(undefined, {
     style: "currency",
@@ -156,7 +157,7 @@ function render(values, r, fmt) {
 
 function update() {
   const { values, errors } = readForm(form);
-  const fmt = formatters(values.currency);
+  const fmt = formatters();
   setCurrencySymbol(form, fmt.symbol);
   showErrors(form, errors, touched);
 
