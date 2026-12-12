@@ -21,6 +21,10 @@ export function renderChart(container, result, { formatCompact, label }) {
   const peak = Math.max(...series.flatMap((p) => [p.balance, p.coastRequired]), 1);
   const yStep = niceStep(peak, 4);
   const yMax = Math.ceil(peak / yStep) * yStep;
+  if (![peak, yStep, yMax].every(Number.isFinite) || yStep <= 0 || yMax <= 0) {
+    container.textContent = "Chart unavailable for these values.";
+    return;
+  }
 
   const x = (age) => PAD.left + ((age - firstAge) / (lastAge - firstAge)) * (W - PAD.left - PAD.right);
   const y = (value) => H - PAD.bottom - (Math.max(value, 0) / yMax) * (H - PAD.top - PAD.bottom);

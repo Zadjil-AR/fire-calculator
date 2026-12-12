@@ -54,6 +54,7 @@ export const groups = [
         kind: "money",
         default: 25000,
         min: 0,
+        max: 1000000,
         help: "In today's money.",
       },
       {

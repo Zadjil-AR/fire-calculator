@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { coastFire } from "../docs/js/calculator.js";
+import { renderChart } from "../docs/js/chart.js";
 
 const base = {
   currentAge: 30,
@@ -57,6 +58,23 @@ test("a zero target is already reached with finite progress", () => {
     expect(result.reachedCoast).toBe(true);
     expect(result.coastAge).toBe(base.currentAge);
   }
+});
+
+test("chart falls back when axis bounds overflow", () => {
+  const container = { textContent: "", innerHTML: "" };
+  const value = 1.75e308;
+  renderChart(
+    container,
+    {
+      series: [
+        { age: 30, balance: value, coastRequired: value },
+        { age: 31, balance: value, coastRequired: value },
+      ],
+      coastAge: null,
+    },
+    { formatCompact: String, label: "Projection chart" }
+  );
+  expect(container.textContent).toBe("Chart unavailable for these values.");
 });
 
 test("the site loads with live Coast FIRE results", async ({ page }) => {
@@ -179,6 +197,19 @@ test("savings are capped and URL-loaded assumption errors are expanded", async (
   await page.goto("./?withdrawalRate=0");
   await expect(page.locator('[data-group="assumptions"]')).toHaveAttribute("open", "");
   await expect(page.getByLabel("Safe withdrawal rate")).toHaveAccessibleDescription(/0.5 or more/);
+});
+
+test("yearly spending is capped at one million, including shared URLs", async ({ page }) => {
+  await page.goto("./?annualSpending=1000001");
+  await expect(page.getByLabel("Yearly spending in retirement")).toHaveAccessibleDescription(/1000000 or less/);
+  await expect(page.locator("#results")).toHaveAttribute("data-stale", "");
+
+  await page.goto("./");
+  const spending = page.getByLabel("Yearly spending in retirement");
+  await spending.fill("1000001");
+  await spending.blur();
+  await expect(spending).toHaveAccessibleDescription(/1000000 or less/);
+  await expect(page.locator("#results")).toHaveAttribute("data-stale", "");
 });
 
 test("browser Back restores scenario inputs, results, and the URL fragment", async ({ page }) => {
