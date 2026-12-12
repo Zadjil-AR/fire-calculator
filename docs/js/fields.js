@@ -7,18 +7,12 @@
 // the default), `dependsOn` (field ids), and `validate(value, values)` returning an error or null.
 // Optional group properties: `collapsible` (shown inside <details>), `description`.
 
-export const CURRENCIES = {
-  GBP: "£ Pound sterling",
-  USD: "$ US dollar",
-  EUR: "€ Euro",
-};
-
 export const groups = [
   {
     id: "you",
     title: "About you",
     fields: [
-      { id: "currentAge", label: "Current age", kind: "age", default: 30, min: 16, max: 99 },
+      { id: "currentAge", label: "Current age", kind: "age", default: 50, min: 16, max: 99 },
       {
         id: "retirementAge",
         label: "Target retirement age",
@@ -40,19 +34,34 @@ export const groups = [
     title: "Your money",
     fields: [
       {
+        id: "investmentMode",
+        label: "Enter investments as",
+        kind: "select",
+        default: "total",
+        options: { total: "One total", split: "Pension, ISA and general savings" },
+      },
+      {
         id: "currentSavings",
+        mode: "total",
         label: "Invested today",
         kind: "money",
-        default: 30000,
+        default: 500000,
         min: 0,
         max: 1000000000,
         help: "Pensions, ISAs and other long-term investments. Leave out your emergency fund.",
       },
+      ...[
+        ["pensionSavings", "Private or workplace pension", 300000],
+        ["isaSavings", "ISA", 100000],
+        ["generalSavings", "General savings", 100000],
+      ].map(([id, label, amount]) => ({
+        id, label, mode: "split", kind: "money", default: amount, min: 0, max: 1000000000,
+      })),
       {
         id: "annualSpending",
         label: "Yearly spending in retirement",
         kind: "money",
-        default: 25000,
+        default: 35000,
         min: 0,
         max: 1000000,
         help: "In today's money.",
@@ -65,7 +74,23 @@ export const groups = [
         min: 0,
         max: 1000000000,
         optional: true,
-        help: "Used to estimate when you will reach Coast FIRE.",
+        help: "The projection stops adding monthly savings once you reach Coast FIRE.",
+      },
+    ],
+  },
+  {
+    id: "pension",
+    title: "State Pension",
+    fields: [
+      { id: "pensionAge", label: "State Pension age", kind: "age", default: 67, min: 40, max: 100 },
+      {
+        id: "statePension",
+        label: "Annual State Pension",
+        kind: "money",
+        default: 12548,
+        min: 0,
+        max: 1000000,
+        help: "In today's money, rising with inflation. Assumes the full UK rate (£241.30/week in 2026/27). Adjust to your forecast or enter 0 to exclude.",
       },
     ],
   },
@@ -101,13 +126,6 @@ export const groups = [
         min: 0.5,
         max: 10,
         help: "Share of your pot you spend each year. 3–4% is common.",
-      },
-      {
-        id: "currency",
-        label: "Currency",
-        kind: "select",
-        default: "GBP",
-        options: CURRENCIES,
       },
     ],
   },

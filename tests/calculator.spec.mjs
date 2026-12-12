@@ -34,6 +34,47 @@ test("coastFire discounts the FIRE number by real growth and finds the Coast age
   expect(() => coastFire({ ...base, retirementAge: 30 })).toThrow(RangeError);
 });
 
+test("full FIRE funds the years before pension and can occur after retirement", () => {
+  const scenario = { ...base, currentAge: 59, expectedReturn: 0, currentSavings: 400000,
+    statePension: 10000, pensionAge: 65 };
+  const result = coastFire(scenario);
+  expect(result.fireNumber).toBe(425000);
+  expect(result.monthlyRequired).toBeCloseTo(25000 / 12);
+  expect(result.fireAge).toBe(62.5);
+  expect(coastFire({ ...scenario, monthlyContribution: 2100 }).fireAge).toBe(60);
+  const fallsShort = coastFire({ ...scenario, monthlyContribution: 1000 });
+  expect(fallsShort.coastAge).toBeNull();
+  expect(fallsShort.potWithContributions).toBe(412000);
+  expect(fallsShort.fireAge).toBe(60 + 8 / 12);
+  expect(coastFire({ ...scenario, pensionAge: 59 }).fireAge).toBe(59);
+  expect(coastFire({ ...scenario, statePension: 30000, pensionAge: 60 }).fireNumber).toBe(0);
+  expect(coastFire({ ...scenario, statePension: 0 }).fireAge).toBeNull();
+});
+
+test("the payment that reaches Coast FIRE is the last one projected", () => {
+  const scenario = { ...base, currentAge: 59, retirementAge: 60, currentSavings: 0,
+    annualSpending: 400, expectedReturn: 10, monthlyContribution: 4000 };
+  const result = coastFire(scenario);
+  expect(result.coastAge).toBe(59 + 3 / 12);
+  expect(result.fireAge).toBe(result.coastAge);
+  expect(result.series.map((point) => point.age)).toEqual([59, 59.25, 60]);
+  expect(result.series[1].balance).toBeGreaterThan(12000);
+  expect(result.potWithContributions).toBeCloseTo(4000 * (1.1 ** (11 / 12) + 1.1 ** (10 / 12) + 1.1 ** (9 / 12)));
+
+  const alreadyAtCoast = coastFire({ ...scenario, currentSavings: 9500 });
+  expect(alreadyAtCoast.coastAge).toBe(59);
+  expect(alreadyAtCoast.series.map((point) => point.age)).toEqual([59, 60]);
+  expect(alreadyAtCoast.fireAge).toBe(59 + 7 / 12);
+  expect(alreadyAtCoast.potWithContributions).toBe(alreadyAtCoast.potWithoutContributions);
+});
+
+test("chart includes a mid-year stop without adding a year-by-year row", async ({ page }) => {
+  await page.goto("./?currentAge=59&retirementAge=60&currentSavings=0&annualSpending=400&expectedReturn=10&inflation=0&statePension=0&monthlyContribution=4000");
+  await expect(page.locator("#chart .line-pot")).toHaveAttribute("d", /L.*L/);
+  await expect(page.locator("#year-table tr")).toHaveCount(2);
+  expect(await page.locator("#year-table tr td:first-child").allTextContents()).toEqual(["59", "60"]);
+});
+
 test("coastFire validates whole ages and retirement bounds", () => {
   for (const ages of [
     { currentAge: 30.5 },
@@ -89,30 +130,134 @@ test("the site loads with live Coast FIRE results", async ({ page }) => {
   );
   await expect(page.locator("body")).toHaveCSS("background-image", /linear-gradient/);
 
-  await expect(page.locator("#coast-number")).toHaveText("£172,220");
+  await expect(page.getByLabel("Current age")).toHaveValue("50");
+  await expect(page.getByLabel("Invested today")).toHaveValue("500,000");
+  await expect(page.getByLabel("Yearly spending in retirement")).toHaveValue("35,000");
+  await expect(page.locator("#coast-number")).toHaveText("£422,412");
+  await expect(page.locator("#stat-fire")).toHaveText("£649,136");
+  await expect(page.locator("#required-saving")).toBeHidden();
+  await page.getByLabel("Invested today").fill("350000");
+  await expect(page.locator("#required-saving")).toContainText("£744 a month");
   await expect(page.locator("#status-title")).toHaveText("Not at Coast FIRE yet");
-  await expect(page.locator("#stat-fire")).toHaveText("£625,000");
   await expect(page.locator("#chart svg")).toBeVisible();
 
   await page.getByLabel("Monthly saving (optional)").fill("900");
-  await expect(page.locator("#status-title")).toHaveText("On track to coast at age 49");
-  await expect(page.locator(".marker-label")).toHaveText("Coast at 49");
-  await expect(page).toHaveURL(/\?monthlyContribution=900$/);
+  await expect(page.locator("#status-title")).toHaveText("On track to coast at age 58");
+  await expect(page.locator(".marker-label")).toHaveText("Coast at 58");
+  await expect(page.locator("#stat-fire-age")).toHaveText("60");
+  await expect(page.locator("#stat-contrib")).toHaveText("£650,016");
+  await expect(page.locator("#stat-contrib-note")).toHaveText("£900 a month for 8 years, then growth only");
+  await expect(page).toHaveURL(/\?currentSavings=350000&monthlyContribution=900$/);
 
-  await page.getByLabel("Invested today").fill("200000");
+  await page.getByLabel("Invested today").fill("500000");
   await expect(page.locator("#status-title")).toHaveText("You've reached Coast FIRE");
+  await expect(page.locator("#stat-fire-age")).toHaveText("57 years 4 mo");
+  await expect(page.locator("#stat-contrib")).toHaveText("£768,368");
 });
 
-test("assumptions are tucked away but adjustable, and links restore inputs", async ({ page }) => {
-  await page.goto("./?inflation=0&currency=USD&annualSpending=40000");
+test("split balances replace the total and restore from a shared link", async ({ page }) => {
+  await page.goto("./");
+  await page.getByLabel("Enter investments as").selectOption("split");
+  await expect(page.getByLabel("Private or workplace pension")).toHaveValue("300,000");
+  await expect(page.getByLabel("ISA", { exact: true })).toHaveValue("100,000");
+  await expect(page.getByLabel("General savings")).toHaveValue("100,000");
+  await expect(page.locator("#progress-saved")).toHaveText("£500,000 invested");
+  await page.getByLabel("ISA", { exact: true }).fill("150,000");
+  await page.getByLabel("General savings").fill("50000.25");
+  await page.getByLabel("State Pension age").fill("60");
+  await page.getByLabel("Annual State Pension").fill("10000");
+  await page.reload();
+  await expect(page.getByLabel("Invested today")).toBeHidden();
+  await expect(page.getByLabel("General savings")).toHaveValue("50,000.25");
+  await expect(page.locator("#progress-saved")).toHaveText("£500,000 invested");
+  await expect(page.locator("#stat-fire")).toHaveText("£625,000");
+});
+
+test("assumptions are adjustable and legacy currency links use GBP", async ({ page }) => {
+  await page.goto("./?inflation=0&currency=USD&annualSpending=40000&statePension=0");
   await expect(page.getByLabel("Inflation")).toBeHidden();
   await page.getByText("Assumptions").click();
   await expect(page.getByLabel("Inflation")).toHaveValue("0");
-  await expect(page.getByLabel("Currency")).toHaveValue("USD");
-  await expect(page.locator("#stat-fire")).toHaveText("$1,000,000");
+  await expect(page.getByLabel("Currency")).toHaveCount(0);
+  await expect(page.getByLabel("Annual State Pension")).toHaveValue("0");
+  await expect(page.locator("#stat-fire")).toHaveText("£1,000,000");
+  await expect(page).not.toHaveURL(/currency=/);
 
   await page.getByLabel("Safe withdrawal rate").fill("3.5");
-  await expect(page.locator("#stat-fire")).toHaveText("$1,142,857");
+  await expect(page.locator("#stat-fire")).toHaveText("£1,142,857");
+  await page.reload();
+  await expect(page.getByLabel("Annual State Pension")).toHaveValue("0");
+  await expect(page.locator("#stat-fire")).toHaveText("£1,142,857");
+});
+
+test("forward delete can pass a money grouping separator", async ({ page }) => {
+  await page.goto("./?currentSavings=1000");
+  const savings = page.getByLabel("Invested today");
+  await savings.focus();
+  await savings.evaluate((input) => input.setSelectionRange(1, 1));
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("Delete");
+  await expect(savings).toHaveValue("100");
+  await expect(page).toHaveURL(/\?currentSavings=100$/);
+});
+
+test("shared scientific-notation money values load as decimal amounts", async ({ page }) => {
+  await page.goto("./?currentSavings=1e5&annualSpending=3.5e4&monthlyContribution=1e-7");
+  await expect(page.getByLabel("Invested today")).toHaveValue("100,000");
+  await expect(page.getByLabel("Yearly spending in retirement")).toHaveValue("35,000");
+  await expect(page.getByLabel("Monthly saving (optional)")).toHaveValue("0.0000001");
+  await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
+  await page.reload();
+  await expect(page.getByLabel("Invested today")).toHaveValue("100,000");
+  await expect(page.getByLabel("Monthly saving (optional)")).toHaveValue("0.0000001");
+});
+
+test("invalid inputs do not overwrite the last valid shared URL", async ({ page }) => {
+  await page.goto("./?currentSavings=1000#results");
+  const savings = page.getByLabel("Invested today");
+  await savings.focus();
+  await savings.evaluate((input) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text", "1,5");
+    input.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData }));
+    input.value = "1,5";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
+  });
+  await savings.blur();
+  await expect(savings).toHaveAccessibleDescription(/Enter a number/);
+  await expect(page).toHaveURL(/\?currentSavings=1000#results$/);
+  await page.getByLabel("Current age").fill("51");
+  await expect(page).toHaveURL(/\?currentSavings=1000#results$/);
+  await savings.fill("1500");
+  await expect(page).toHaveURL(/\?currentAge=51&currentSavings=1500#results$/);
+});
+
+test("pasting into grouped amounts validates the clipboard text before regrouping", async ({ page, context }) => {
+  await page.goto("./?currentSavings=1000");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const savings = page.getByLabel("Invested today");
+  const paste = async (text, start, end = start) => {
+    await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+    await savings.focus();
+    await savings.evaluate((input, range) => input.setSelectionRange(...range), [start, end]);
+    await page.keyboard.press("Control+V");
+  };
+
+  await paste("2", 2);
+  await expect(savings).toHaveValue("12,000");
+  await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
+  await expect(page).toHaveURL(/\?currentSavings=12000$/);
+
+  await savings.fill("1500");
+  await paste("1,5", 0, 3);
+  await expect(page.locator("#results")).toHaveAttribute("data-stale", "");
+  await expect(page).toHaveURL(/\?currentSavings=1500$/);
+  await savings.fill("1500");
+  await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
+
+  await paste("12,345", 0, 5);
+  await expect(savings).toHaveValue("12,345");
+  await expect(page).toHaveURL(/\?currentSavings=12345$/);
 });
 
 test("invalid input shows an error after leaving the field", async ({ page }) => {
@@ -224,7 +369,7 @@ test("browser Back restores scenario inputs, results, and the URL fragment", asy
   await page.goBack();
   await expect(page).toHaveURL(/\?monthlyContribution=900$/);
   await expect(page.getByLabel("Monthly saving (optional)")).toHaveValue("900");
-  await expect(page.locator("#status-title")).toHaveText("On track to coast at age 49");
+  await expect(page.locator("#stat-fire-age")).toHaveText("57 years 4 mo");
 });
 
 test("incomplete optional numeric input is invalid rather than zero", async ({ page }) => {
@@ -232,7 +377,6 @@ test("incomplete optional numeric input is invalid rather than zero", async ({ p
   const saving = page.getByLabel("Monthly saving (optional)");
   await saving.fill("");
   await page.keyboard.type("1e");
-  expect(await saving.evaluate((el) => el.validity.badInput)).toBe(true);
   await expect(page.locator("#results")).toHaveAttribute("data-stale", "");
   await saving.blur();
   await expect(saving).toHaveAccessibleDescription(/Enter a number/);
@@ -261,7 +405,7 @@ test.describe("on a phone", () => {
 
     const bar = page.locator("#summary-bar");
     await expect(bar).toBeVisible();
-    await expect(bar).toContainText("£172,220");
+    await expect(bar).toContainText("£422,412");
 
     await page.locator("#results").scrollIntoViewIfNeeded();
     await expect(bar).toBeHidden();

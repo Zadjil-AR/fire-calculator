@@ -24,6 +24,7 @@ layout: default
     <div class="status" id="status" role="status">
       <p class="status-title" id="status-title"></p>
       <p class="status-body" id="status-body"></p>
+      <p id="required-saving" hidden></p>
     </div>
 
     <div class="progress">
@@ -47,12 +48,17 @@ layout: default
         <dd class="stat-note" id="stat-fire-note"></dd>
       </div>
       <div>
+        <dt>Estimated full FIRE age</dt>
+        <dd id="stat-fire-age"></dd>
+        <dd class="stat-note" id="stat-fire-age-note"></dd>
+      </div>
+      <div>
         <dt>Pot at retirement if you stop saving</dt>
         <dd id="stat-no-contrib"></dd>
         <dd class="stat-note" id="stat-no-contrib-note"></dd>
       </div>
       <div>
-        <dt>Pot at retirement if you keep saving</dt>
+        <dt>Pot at retirement if you save until Coast FIRE</dt>
         <dd id="stat-contrib"></dd>
         <dd class="stat-note" id="stat-contrib-note"></dd>
       </div>
@@ -67,7 +73,7 @@ layout: default
       <figcaption>Your pot compared with the Coast FIRE line</figcaption>
       <div id="chart"></div>
       <ul class="legend">
-        <li class="legend-pot">Your pot (with monthly saving)</li>
+        <li class="legend-pot">Your pot (saving stops at Coast FIRE)</li>
         <li class="legend-coast">Needed to coast from that age</li>
       </ul>
     </figure>
@@ -86,7 +92,9 @@ layout: default
       <summary>How it's calculated</summary>
       <ol class="workings" id="workings"></ol>
       <p class="note">
-        All figures are in today's money. Returns are not guaranteed and tax is not included.
+        All figures are in today's money. All accounts are assumed to earn the same return.
+        Check that you have enough accessible savings before you can draw your private pension.
+        Returns are not guaranteed and tax is not included.
         This is an illustration, not financial advice.
       </p>
     </details>

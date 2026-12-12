@@ -1,7 +1,7 @@
 import { coastFire } from "./calculator.js";
 import { renderChart } from "./chart.js";
 import { fields } from "./fields.js";
-import { initialValues, readForm, renderForm, setCurrencySymbol, showErrors, syncUrl } from "./form.js";
+import { initialValues, readForm, renderForm, restoreForm, setCurrencySymbol, showErrors, syncUrl } from "./form.js";
 
 const $ = (id) => document.getElementById(id);
 const form = $("calculator-form");
@@ -12,7 +12,8 @@ let resultsInView = false;
 
 renderForm(form, initialValues());
 
-function formatters(currency) {
+function formatters() {
+  const currency = "GBP";
   const money = new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 0 });
   const compact = new Intl.NumberFormat(undefined, {
     style: "currency",
@@ -65,7 +66,7 @@ function render(values, r, fmt) {
     status(
       "reached",
       "You've reached Coast FIRE",
-      `Without saving another penny, your ${money(values.currentSavings)} could grow to ` +
+      `Without saving another penny, your ${money(r.invested)} could grow to ` +
         `${money(r.potWithoutContributions)} by age ${retireAge}, ` +
         `${money(r.potWithoutContributions - r.fireNumber)} more than you need.`
     );
@@ -82,25 +83,42 @@ function render(values, r, fmt) {
       "Not at Coast FIRE yet",
       `You need ${money(r.shortfall)} more invested today. ` +
         (values.monthlyContribution > 0
-          ? `At ${money(values.monthlyContribution)} a month you wouldn't get there before age ${retireAge}.`
-          : "Add your monthly saving to see when you could get there.")
+          ? `At ${money(values.monthlyContribution)} a month you wouldn't get there by age ${retireAge}.`
+          : "Without monthly saving, you would miss your target.")
     );
   }
+
+  $("required-saving").hidden = r.reachedCoast;
+  setText("required-saving", `To reach full FIRE by age ${retireAge}, save ${money(Math.ceil(r.monthlyRequired))} a month in total.`);
 
   const filled = Math.min(r.progress, 1);
   setText("progress-percent", percent(r.progress));
   $("progress-fill").style.width = `${(filled * 100).toFixed(1)}%`;
   $("progress-bar").setAttribute("aria-valuenow", Math.round(filled * 100));
-  setText("progress-saved", `${money(values.currentSavings)} invested`);
+  setText("progress-saved", `${money(r.invested)} invested`);
   setText("progress-target", `${money(r.coastNumber)} target`);
 
   const gap = r.potWithoutContributions - r.fireNumber;
   setText("stat-fire", money(r.fireNumber));
-  setText("stat-fire-note", `${money(values.annualSpending)} ÷ ${values.withdrawalRate}%`);
+  setText("stat-fire-note", r.pensionIncome
+    ? `At ${retireAge}, allowing for ${money(r.pensionIncome)}/year from age ${values.pensionAge}`
+    : `${money(values.annualSpending)} ÷ ${values.withdrawalRate}%`);
+  const extraMonths = Math.round((r.fireAge % 1) * 12);
+  setText("stat-fire-age", r.fireAge === null ? "Not by 100"
+    : `${Math.floor(r.fireAge)}${extraMonths ? ` years ${extraMonths} mo` : ""}`);
+  const monthlySaving = money(values.monthlyContribution);
+  const isSaving = !r.reachedCoast && values.monthlyContribution > 0;
+  setText("stat-fire-age-note", r.fireAge === values.currentAge ? "Already reached"
+    : !isSaving ? "Without further saving"
+    : r.coastAge !== null ? "Assumes saving stops at Coast FIRE"
+    : `If you keep saving ${monthlySaving} a month`);
   setText("stat-no-contrib", money(r.potWithoutContributions));
   setText("stat-no-contrib-note", gap >= 0 ? `${money(gap)} spare` : `${money(-gap)} short`);
   setText("stat-contrib", money(r.potWithContributions));
-  setText("stat-contrib-note", `${money(values.monthlyContribution)} a month for ${r.years} years`);
+  setText("stat-contrib-note", r.reachedCoast ? "No further saving needed: already at Coast FIRE"
+    : !isSaving ? "No monthly saving entered"
+    : r.coastAge === null || r.coastAge === retireAge ? `${monthlySaving} a month through age ${retireAge}`
+    : `${monthlySaving} a month for ${duration(r.coastAge - values.currentAge)}, then growth only`);
   setText("stat-real", percent(r.realRate, 2));
   setText("stat-real-note", `${values.expectedReturn}% return, ${values.inflation}% inflation`);
 
@@ -112,7 +130,7 @@ function render(values, r, fmt) {
   });
 
   $("year-table").replaceChildren(
-    ...r.series.map((point) => {
+    ...r.series.filter((point) => Number.isInteger(point.age)).map((point) => {
       const row = document.createElement("tr");
       if (point.balance >= point.coastRequired) row.className = "is-coasting";
       row.append(...listItems("td", [Math.round(point.age), money(point.balance), money(point.coastRequired)]));
@@ -123,11 +141,13 @@ function render(values, r, fmt) {
   $("workings").replaceChildren(
     ...listItems("li", [
       `Growth after inflation: (1 + ${values.expectedReturn}%) ÷ (1 + ${values.inflation}%) − 1 = ${percent(r.realRate, 2)}`,
-      `FIRE number: ${money(values.annualSpending)} ÷ ${values.withdrawalRate}% = ${money(r.fireNumber)}`,
+      `Ongoing pot: (${money(values.annualSpending)} spending − ${money(r.pensionIncome)} State Pension used) ÷ ${values.withdrawalRate}% = ${money(r.ongoingTarget)}`,
+      `Full FIRE at ${retireAge}: ${money(r.ongoingTarget)} + ${money(r.bridge)} to replace the missing pension for ${Math.max(0, values.pensionAge - retireAge)} years. This reserve assumes zero real growth. The total is capped at the cost of funding all spending without a pension.`,
+      "Full FIRE age is the first month your pot meets the target for retiring then, adjusting the reserve for the time left until State Pension age. Monthly saving stops at Coast FIRE; if you miss Coast FIRE by your target age, the projection assumes you keep saving.",
       `Coast FIRE number: ${money(r.fireNumber)} ÷ (1 + ${percent(r.realRate, 2)})^${r.years} = ${money(r.coastNumber)}`,
       r.coastNumber === 0
-        ? "Progress: target already reached because retirement spending is zero."
-        : `Progress: ${money(values.currentSavings)} ÷ ${money(r.coastNumber)} = ${percent(r.progress)}`,
+        ? "Progress: no investment is needed to cover the spending gap."
+        : `Progress: ${money(r.invested)} ÷ ${money(r.coastNumber)} = ${percent(r.progress)}`,
     ])
   );
 
@@ -137,16 +157,16 @@ function render(values, r, fmt) {
 
 function update() {
   const { values, errors } = readForm(form);
-  const fmt = formatters(values.currency);
+  const fmt = formatters();
   setCurrencySymbol(form, fmt.symbol);
   showErrors(form, errors, touched);
-  syncUrl(form);
 
   if (Object.keys(errors).length) {
     results.dataset.stale = "";
     setText("summary-number", "–");
     setText("summary-progress", "Check your inputs");
   } else {
+    syncUrl(form);
     delete results.dataset.stale;
     render(values, coastFire(values), fmt);
     results.hidden = false;
@@ -189,7 +209,7 @@ function revealLoadedErrors() {
 
 window.addEventListener("popstate", () => {
   const values = initialValues();
-  for (const field of fields) form.elements[field.id].value = values[field.id];
+  restoreForm(form, values);
   touched.clear();
   for (const control of form.querySelectorAll("[name]")) touched.add(control.name);
   update();
