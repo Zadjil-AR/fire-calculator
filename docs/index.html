@@ -2,16 +2,99 @@
 layout: default
 ---
 
-<main>
-  <form id="calculator-form">
-    <label>Annual expenses
-      <input id="expenses" type="number" min="0" step="any" value="40000" required>
-    </label>
-    <label>Withdrawal rate (%)
-      <input id="rate" type="number" min="0.1" step="any" value="4" required>
-    </label>
-    <button type="submit">Calculate</button>
-  </form>
-  <p id="result" aria-live="polite"></p>
+<main class="coast">
+  <p class="intro">
+    <strong>Coast FIRE</strong> is when the money you have already invested can grow, on its own,
+    into enough to retire on by your target age. After that you only need to earn enough to cover
+    today's bills.
+  </p>
+
+  <form id="calculator-form" novalidate></form>
+  <noscript><p>This calculator needs JavaScript.</p></noscript>
+
+  <section id="results" class="results" aria-labelledby="results-title" hidden>
+    <h2 id="results-title" class="visually-hidden">Results</h2>
+
+    <div class="hero">
+      <p class="eyebrow">Your Coast FIRE number</p>
+      <p class="hero-value" id="coast-number"></p>
+      <p class="hero-caption" id="coast-caption"></p>
+    </div>
+
+    <div class="status" id="status" role="status">
+      <p class="status-title" id="status-title"></p>
+      <p class="status-body" id="status-body"></p>
+    </div>
+
+    <div class="progress">
+      <div class="progress-head">
+        <span>Progress to Coast FIRE</span>
+        <strong id="progress-percent"></strong>
+      </div>
+      <div class="progress-track" id="progress-bar" role="progressbar" aria-label="Progress to Coast FIRE" aria-valuemin="0" aria-valuemax="100">
+        <div class="progress-fill" id="progress-fill"></div>
+      </div>
+      <div class="progress-foot">
+        <span id="progress-saved"></span>
+        <span id="progress-target"></span>
+      </div>
+    </div>
+
+    <dl class="stats">
+      <div>
+        <dt>Full FIRE number</dt>
+        <dd id="stat-fire"></dd>
+        <dd class="stat-note" id="stat-fire-note"></dd>
+      </div>
+      <div>
+        <dt>Pot at retirement if you stop saving</dt>
+        <dd id="stat-no-contrib"></dd>
+        <dd class="stat-note" id="stat-no-contrib-note"></dd>
+      </div>
+      <div>
+        <dt>Pot at retirement if you keep saving</dt>
+        <dd id="stat-contrib"></dd>
+        <dd class="stat-note" id="stat-contrib-note"></dd>
+      </div>
+      <div>
+        <dt>Growth after inflation</dt>
+        <dd id="stat-real"></dd>
+        <dd class="stat-note" id="stat-real-note"></dd>
+      </div>
+    </dl>
+
+    <figure class="chart">
+      <figcaption>Your pot compared with the Coast FIRE line</figcaption>
+      <div id="chart"></div>
+      <ul class="legend">
+        <li class="legend-pot">Your pot (with monthly saving)</li>
+        <li class="legend-coast">Needed to coast from that age</li>
+      </ul>
+    </figure>
+
+    <details class="panel">
+      <summary>Year by year</summary>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Age</th><th scope="col">Your pot</th><th scope="col">Needed to coast</th></tr></thead>
+          <tbody id="year-table"></tbody>
+        </table>
+      </div>
+    </details>
+
+    <details class="panel">
+      <summary>How it's calculated</summary>
+      <ol class="workings" id="workings"></ol>
+      <p class="note">
+        All figures are in today's money. Returns are not guaranteed and tax is not included.
+        This is an illustration, not financial advice.
+      </p>
+    </details>
+  </section>
+
+  <a href="#results" class="summary-bar" id="summary-bar" hidden>
+    <span>Coast FIRE number <strong id="summary-number"></strong></span>
+    <span id="summary-progress"></span>
+  </a>
 </main>
 <script type="module" src="{{ '/js/app.js' | relative_url }}"></script>
