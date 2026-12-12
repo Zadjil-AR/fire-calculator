@@ -4,7 +4,7 @@
 //
 // Field kinds: "money" (currency prefix), "percent", "age", "select".
 // Optional field properties: `help`, `min`, `max`, `optional` (blank means
-// the default), and `validate(value, values)` returning an error or null.
+// the default), `dependsOn` (field ids), and `validate(value, values)` returning an error or null.
 // Optional group properties: `collapsible` (shown inside <details>), `description`.
 
 export const CURRENCIES = {
@@ -24,11 +24,14 @@ export const groups = [
         label: "Target retirement age",
         kind: "age",
         default: 60,
-        min: 17,
-        max: 100,
+        min: 40,
+        max: 70,
         help: "When you want to live off your investments.",
+        dependsOn: ["currentAge"],
         validate: (value, values) =>
-          value > values.currentAge ? null : "Must be after your current age",
+          values.currentAge === undefined || value >= values.currentAge + 1
+            ? null
+            : "Must be at least one year after your current age",
       },
     ],
   },

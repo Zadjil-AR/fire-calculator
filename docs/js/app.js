@@ -1,5 +1,6 @@
 import { coastFire } from "./calculator.js";
 import { renderChart } from "./chart.js";
+import { fields } from "./fields.js";
 import { initialValues, readForm, renderForm, setCurrencySymbol, showErrors, syncUrl } from "./form.js";
 
 const $ = (id) => document.getElementById(id);
@@ -124,7 +125,9 @@ function render(values, r, fmt) {
       `Growth after inflation: (1 + ${values.expectedReturn}%) ÷ (1 + ${values.inflation}%) − 1 = ${percent(r.realRate, 2)}`,
       `FIRE number: ${money(values.annualSpending)} ÷ ${values.withdrawalRate}% = ${money(r.fireNumber)}`,
       `Coast FIRE number: ${money(r.fireNumber)} ÷ (1 + ${percent(r.realRate, 2)})^${r.years} = ${money(r.coastNumber)}`,
-      `Progress: ${money(values.currentSavings)} ÷ ${money(r.coastNumber)} = ${percent(r.progress)}`,
+      r.coastNumber === 0
+        ? "Progress: target already reached because retirement spending is zero."
+        : `Progress: ${money(values.currentSavings)} ÷ ${money(r.coastNumber)} = ${percent(r.progress)}`,
     ])
   );
 
@@ -153,13 +156,20 @@ function update() {
 
 // Errors appear once a field is committed (change/blur), not on every keystroke.
 form.addEventListener("input", update);
+function touchCommittedField(name) {
+  touched.add(name);
+  const { errors } = readForm(form);
+  for (const field of fields) {
+    if (field.dependsOn?.includes(name) && errors[field.id]) touched.add(field.id);
+  }
+}
 form.addEventListener("change", (event) => {
-  touched.add(event.target.name);
+  touchCommittedField(event.target.name);
   update();
 });
 form.addEventListener("focusout", (event) => {
   if (!event.target.name) return;
-  touched.add(event.target.name);
+  touchCommittedField(event.target.name);
   showErrors(form, readForm(form).errors, touched);
 });
 form.addEventListener("submit", (event) => event.preventDefault());

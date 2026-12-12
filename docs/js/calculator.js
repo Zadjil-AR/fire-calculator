@@ -27,8 +27,11 @@ export function coastFire({
   withdrawalRate,
 }) {
   const years = retirementAge - currentAge;
-  if (!(years > 0)) {
-    throw new RangeError("Retirement age must be after your current age");
+  if (!Number.isInteger(currentAge) || !Number.isInteger(retirementAge)) {
+    throw new RangeError("Ages must be whole numbers");
+  }
+  if (retirementAge < 40 || retirementAge > 70 || years < 1) {
+    throw new RangeError("Retirement age must be between 40 and 70 and at least one year after your current age");
   }
   const rate = realReturn(expectedReturn, inflation);
   if (!(rate > -1)) {
@@ -41,7 +44,7 @@ export function coastFire({
 
   // Monthly simulation so contributions and the Coast date resolve to the month.
   const monthlyRate = (1 + rate) ** (1 / 12) - 1;
-  const totalMonths = Math.round(years * 12);
+  const totalMonths = years * 12;
   let balance = currentSavings;
   let coastMonth = balance >= coastNumber ? 0 : null;
   const series = [{ age: currentAge, balance, coastRequired: coastNumber }];
@@ -61,7 +64,7 @@ export function coastFire({
     coastNumber,
     potWithoutContributions,
     potWithContributions: balance,
-    progress: currentSavings / coastNumber,
+    progress: coastNumber === 0 ? 1 : currentSavings / coastNumber,
     shortfall: Math.max(0, coastNumber - currentSavings),
     reachedCoast: currentSavings >= coastNumber,
     coastAge: coastMonth === null ? null : currentAge + coastMonth / 12,

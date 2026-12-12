@@ -29,7 +29,7 @@ function renderField(field, initial) {
       name: field.id,
       type: "number",
       inputmode: field.kind === "age" ? "numeric" : "decimal",
-      step: "any",
+      step: field.kind === "age" ? "1" : "any",
       min: field.min,
       max: field.max,
       value: initial,
@@ -87,9 +87,14 @@ export function readForm(form) {
   const values = {};
   const errors = {};
   for (const field of fields) {
-    const raw = form.elements[field.id].value.trim();
+    const control = form.elements[field.id];
+    const raw = control.value.trim();
     if (field.kind === "select") {
       values[field.id] = raw;
+      continue;
+    }
+    if (control.validity.badInput) {
+      errors[field.id] = "Enter a number";
       continue;
     }
     if (raw === "") {
@@ -99,12 +104,13 @@ export function readForm(form) {
     }
     const value = Number(raw);
     if (!Number.isFinite(value)) errors[field.id] = "Enter a number";
+    else if (field.kind === "age" && !Number.isInteger(value)) errors[field.id] = "Enter a whole number";
     else if (field.min !== undefined && value < field.min) errors[field.id] = `Enter ${field.min} or more`;
     else if (field.max !== undefined && value > field.max) errors[field.id] = `Enter ${field.max} or less`;
     values[field.id] = value;
   }
   for (const field of fields) {
-    if (field.validate && !errors[field.id]) {
+    if (field.validate && !errors[field.id] && !(field.dependsOn || []).some((id) => errors[id])) {
       const message = field.validate(values[field.id], values);
       if (message) errors[field.id] = message;
     }

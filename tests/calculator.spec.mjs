@@ -33,6 +33,32 @@ test("coastFire discounts the FIRE number by real growth and finds the Coast age
   expect(() => coastFire({ ...base, retirementAge: 30 })).toThrow(RangeError);
 });
 
+test("coastFire validates whole ages and retirement bounds", () => {
+  for (const ages of [
+    { currentAge: 30.5 },
+    { retirementAge: 60.5 },
+    { currentAge: 40, retirementAge: 40 },
+    { retirementAge: 39 },
+    { retirementAge: 71 },
+  ]) {
+    expect(() => coastFire({ ...base, ...ages })).toThrow(RangeError);
+  }
+  for (const retirementAge of [40, 70]) {
+    const result = coastFire({ ...base, currentAge: retirementAge - 1, retirementAge });
+    expect(result.series.at(-1).age).toBe(retirementAge);
+    expect(result.series).toHaveLength(2);
+  }
+});
+
+test("a zero target is already reached with finite progress", () => {
+  for (const currentSavings of [0, 1000]) {
+    const result = coastFire({ ...base, currentSavings, annualSpending: 0 });
+    expect(result.progress).toBe(1);
+    expect(result.reachedCoast).toBe(true);
+    expect(result.coastAge).toBe(base.currentAge);
+  }
+});
+
 test("the site loads with live Coast FIRE results", async ({ page }) => {
   const response = await page.goto("./");
   expect(response.ok()).toBe(true);
@@ -74,17 +100,92 @@ test("assumptions are tucked away but adjustable, and links restore inputs", asy
 test("invalid input shows an error after leaving the field", async ({ page }) => {
   await page.goto("./");
   const retirement = page.getByLabel("Target retirement age");
-  await retirement.fill("25");
+  await retirement.fill("30");
   await expect(page.locator("#results")).toHaveAttribute("data-stale", "");
   await expect(retirement).not.toHaveAttribute("aria-invalid");
 
   await retirement.blur();
   await expect(retirement).toHaveAttribute("aria-invalid", "true");
-  await expect(retirement).toHaveAccessibleDescription(/Must be after your current age/);
+  await expect(retirement).toHaveAccessibleDescription(/Enter 40 or more/);
 
   await retirement.fill("65");
   await expect(retirement).not.toHaveAttribute("aria-invalid");
   await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
+});
+
+test("age validation exposes dependent errors on commit and rejects decimals", async ({ page }) => {
+  await page.goto("./");
+  const current = page.getByLabel("Current age");
+  const retirement = page.getByLabel("Target retirement age");
+
+  await current.fill("65");
+  await expect(retirement).not.toHaveAttribute("aria-invalid");
+  await current.blur();
+  await expect(retirement).toHaveAccessibleDescription(/at least one year after/);
+  await expect(retirement).toHaveAttribute("aria-invalid", "true");
+
+  await retirement.fill("66");
+  await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
+  await current.fill("30.5");
+  await current.blur();
+  await expect(current).toHaveAccessibleDescription(/whole number/);
+  await retirement.fill("60.5");
+  await retirement.blur();
+  await expect(retirement).toHaveAccessibleDescription(/whole number/);
+
+  await current.fill("30");
+  for (const [value, message] of [["39", /40 or more/], ["71", /70 or less/]]) {
+    await retirement.fill(value);
+    await retirement.blur();
+    await expect(retirement).toHaveAccessibleDescription(message);
+  }
+});
+
+test("dependent age errors are exposed on both change and focusout", async ({ page }) => {
+  for (const event of ["change", "focusout"]) {
+    await page.goto("./");
+    const current = page.getByLabel("Current age");
+    const retirement = page.getByLabel("Target retirement age");
+    await current.fill("60");
+    await current.dispatchEvent(event);
+    await expect(retirement).toHaveAccessibleDescription(/at least one year after/);
+    await expect(retirement).toHaveAttribute("aria-invalid", "true");
+  }
+});
+
+test("shared fractional ages are invalid and a one-year horizon renders", async ({ page }) => {
+  await page.goto("./?currentAge=30.5&retirementAge=60");
+  await expect(page.getByLabel("Current age")).toHaveAccessibleDescription(/whole number/);
+  await expect(page.locator("#results")).toHaveAttribute("data-stale", "");
+
+  await page.goto("./?currentAge=39&retirementAge=40");
+  await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
+  await expect(page.locator("#year-table tr")).toHaveCount(2);
+  await expect(page.locator("#chart svg")).toBeVisible();
+});
+
+test("incomplete optional numeric input is invalid rather than zero", async ({ page }) => {
+  await page.goto("./");
+  const saving = page.getByLabel("Monthly saving (optional)");
+  await saving.fill("");
+  await page.keyboard.type("1e");
+  expect(await saving.evaluate((el) => el.validity.badInput)).toBe(true);
+  await expect(page.locator("#results")).toHaveAttribute("data-stale", "");
+  await saving.blur();
+  await expect(saving).toHaveAccessibleDescription(/Enter a number/);
+  await saving.fill("");
+  await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
+});
+
+test("zero spending displays finite progress", async ({ page }) => {
+  for (const currentSavings of [0, 1000]) {
+    await page.goto(`./?currentSavings=${currentSavings}&annualSpending=0`);
+    await expect(page.locator("#status-title")).toHaveText("You've reached Coast FIRE");
+    await expect(page.locator("#progress-percent")).toHaveText("100%");
+    await expect(page.locator("#progress-bar")).toHaveAttribute("aria-valuenow", "100");
+    await expect(page.locator("#summary-progress")).toHaveText("100% there");
+    await expect(page.locator("#workings")).not.toContainText("÷ £0 =");
+  }
 });
 
 test.describe("on a phone", () => {
