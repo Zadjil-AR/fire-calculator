@@ -57,12 +57,22 @@ test("the payment that reaches Coast FIRE is the last one projected", () => {
   const result = coastFire(scenario);
   expect(result.coastAge).toBe(59 + 3 / 12);
   expect(result.fireAge).toBe(result.coastAge);
+  expect(result.series.map((point) => point.age)).toEqual([59, 59.25, 60]);
+  expect(result.series[1].balance).toBeGreaterThan(12000);
   expect(result.potWithContributions).toBeCloseTo(4000 * (1.1 ** (11 / 12) + 1.1 ** (10 / 12) + 1.1 ** (9 / 12)));
 
   const alreadyAtCoast = coastFire({ ...scenario, currentSavings: 9500 });
   expect(alreadyAtCoast.coastAge).toBe(59);
+  expect(alreadyAtCoast.series.map((point) => point.age)).toEqual([59, 60]);
   expect(alreadyAtCoast.fireAge).toBe(59 + 7 / 12);
   expect(alreadyAtCoast.potWithContributions).toBe(alreadyAtCoast.potWithoutContributions);
+});
+
+test("chart includes a mid-year stop without adding a year-by-year row", async ({ page }) => {
+  await page.goto("./?currentAge=59&retirementAge=60&currentSavings=0&annualSpending=400&expectedReturn=10&inflation=0&statePension=0&monthlyContribution=4000");
+  await expect(page.locator("#chart .line-pot")).toHaveAttribute("d", /L.*L/);
+  await expect(page.locator("#year-table tr")).toHaveCount(2);
+  expect(await page.locator("#year-table tr td:first-child").allTextContents()).toEqual(["59", "60"]);
 });
 
 test("coastFire validates whole ages and retirement bounds", () => {

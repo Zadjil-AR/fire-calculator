@@ -75,7 +75,7 @@ export function coastFire({
     }
     const coastRequired = coastFireNumber(target, rate, years - month / 12);
     if (coastMonth === null && balance >= coastRequired) coastMonth = month;
-    if (month % 12 === 0) {
+    if (month % 12 === 0 || month === coastMonth) {
       series.push({ age, balance, coastRequired });
     }
   }

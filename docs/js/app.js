@@ -129,7 +129,7 @@ function render(values, r, fmt) {
   });
 
   $("year-table").replaceChildren(
-    ...r.series.map((point) => {
+    ...r.series.filter((point) => Number.isInteger(point.age)).map((point) => {
       const row = document.createElement("tr");
       if (point.balance >= point.coastRequired) row.className = "is-coasting";
       row.append(...listItems("td", [Math.round(point.age), money(point.balance), money(point.coastRequired)]));
