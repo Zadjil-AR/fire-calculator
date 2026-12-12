@@ -16,6 +16,44 @@ export function coastFireNumber(target, realRate, years) {
   return target / (1 + realRate) ** years;
 }
 
+// UK income tax (England, Wales and Northern Ireland, 2026/27), with bands
+// assumed to rise with inflation so they stay fixed in today's money.
+const PERSONAL_ALLOWANCE = 12570;
+const TAPER_START = 100000;
+const BASIC_BAND = 37700;
+// The allowance is fully tapered away by £125,140, so above this point taxable
+// income equals total income and the 45% band starts at £125,140 of total income.
+const ADDITIONAL_THRESHOLD = 125140;
+
+export function incomeTax(income) {
+  const allowance = Math.max(0, PERSONAL_ALLOWANCE - Math.max(0, income - TAPER_START) / 2);
+  const taxable = Math.max(0, income - allowance);
+  return 0.2 * Math.min(taxable, BASIC_BAND)
+    + 0.4 * Math.max(0, Math.min(taxable, ADDITIONAL_THRESHOLD) - BASIC_BAND)
+    + 0.45 * Math.max(0, taxable - ADDITIONAL_THRESHOLD);
+}
+
+// Taxable fraction of each pound withdrawn from a private pension (25% is tax-free).
+export const PENSION_TAXABLE = 0.75;
+
+// Gross yearly withdrawal from savings so that, after income tax on it and on
+// `income`, you can spend `spending`. `taxableShare` is the taxable fraction of withdrawals.
+export function withdrawalNeeded(spending, income, { tax = "none", taxableShare = 0 } = {}) {
+  if (tax !== "uk") return Math.max(0, spending - income);
+  const net = (gross) => income + gross - incomeTax(income + taxableShare * gross);
+  const gap = spending - net(0);
+  if (gap <= 0) return 0;
+  // Each extra pound withdrawn loses at most 60% (the allowance taper) of its taxable part.
+  let low = gap;
+  let high = gap / (1 - 0.6 * taxableShare);
+  for (let i = 0; i < 100 && high - low > 1e-9 * high; i++) {
+    const mid = (low + high) / 2;
+    if (net(mid) < spending) low = mid;
+    else high = mid;
+  }
+  return high;
+}
+
 export function coastFire({
   currentAge,
   retirementAge,
@@ -24,16 +62,20 @@ export function coastFire({
   pensionSavings = 0,
   isaSavings = 0,
   generalSavings = 0,
+  pensionShare = 0,
   pensionAge = 67,
   statePension = 0,
+  otherIncome = 0,
+  otherIncomeAge = retirementAge,
   monthlyContribution = 0,
   annualSpending,
   expectedReturn,
   inflation = 0,
   withdrawalRate,
+  tax = "none",
 }) {
   const years = retirementAge - currentAge;
-  if (![currentAge, retirementAge, pensionAge].every(Number.isInteger)) {
+  if (![currentAge, retirementAge, pensionAge, otherIncomeAge].every(Number.isInteger)) {
     throw new RangeError("Ages must be whole numbers");
   }
   if (retirementAge < 40 || retirementAge > 70 || years < 1) {
@@ -44,12 +86,32 @@ export function coastFire({
     throw new RangeError("Expected return must be greater than -100% after inflation");
   }
 
-  const invested = investmentMode === "split" ? pensionSavings + isaSavings + generalSavings : currentSavings;
-  const pensionIncome = Math.min(annualSpending, statePension);
-  const ongoingTarget = fireNumber(annualSpending - pensionIncome, withdrawalRate);
-  const unassistedTarget = fireNumber(annualSpending, withdrawalRate);
-  // Reserve the missing pension in cash until it starts, but never require more than self-funding.
-  const targetAt = (age) => Math.min(unassistedTarget, ongoingTarget + pensionIncome * Math.max(0, pensionAge - age));
+  const split = investmentMode === "split";
+  const invested = split ? pensionSavings + isaSavings + generalSavings : currentSavings;
+  // Withdrawals are assumed to come from each account in proportion to its balance.
+  const pensionFraction = split ? (invested > 0 ? pensionSavings / invested : 0) : pensionShare / 100;
+  const taxOptions = { tax, taxableShare: pensionFraction * PENSION_TAXABLE };
+  const incomes = [
+    { amount: statePension, age: pensionAge },
+    { amount: otherIncome, age: otherIncomeAge },
+  ].filter((income) => income.amount > 0);
+  const incomeAt = (age) => incomes.reduce((sum, income) => sum + (income.age <= age ? income.amount : 0), 0);
+  const needAt = (age) => withdrawalNeeded(annualSpending, incomeAt(age), taxOptions);
+  const retirementIncome = incomeAt(Infinity);
+  const ongoingWithdrawal = needAt(Infinity);
+  const ongoingTarget = fireNumber(ongoingWithdrawal, withdrawalRate);
+  // Reserve the extra withdrawals needed until each income starts, but never
+  // require more than funding the withdrawal at that age indefinitely.
+  const targetAt = (age) => {
+    let reserve = 0;
+    let from = age;
+    for (const start of [...new Set(incomes.map((income) => income.age))].sort((a, b) => a - b)) {
+      if (start <= from) continue;
+      reserve += (needAt(from) - ongoingWithdrawal) * (start - from);
+      from = start;
+    }
+    return Math.min(fireNumber(needAt(age), withdrawalRate), ongoingTarget + reserve);
+  };
   const target = targetAt(retirementAge);
   const coastNumber = coastFireNumber(target, rate, years);
   const potWithoutContributions = invested * (1 + rate) ** years;
@@ -85,7 +147,10 @@ export function coastFire({
     invested,
     fireAge,
     monthlyRequired,
-    pensionIncome,
+    retirementIncome,
+    ongoingWithdrawal,
+    ongoingTax: tax === "uk" ? incomeTax(retirementIncome + taxOptions.taxableShare * ongoingWithdrawal) : 0,
+    pensionFraction,
     ongoingTarget,
     bridge: target - ongoingTarget,
     realRate: rate,
