@@ -291,7 +291,7 @@ test("spending can be entered monthly and converts when switching", async ({ pag
   await page.getByLabel("Enter spending as").selectOption("monthly");
   await expect(page.getByLabel("Yearly spending in retirement")).toBeHidden();
   const monthly = page.getByLabel("Monthly spending in retirement");
-  await expect(monthly).toHaveValue("2,917");
+  await expect(monthly).toHaveValue("2,916.67");
   await monthly.fill("3,000");
   await expect(page.locator("#stat-fire")).toHaveText("£900,000");
   await expect(page).toHaveURL(/spendingPeriod=monthly&monthlySpending=3000/);
@@ -324,11 +324,63 @@ test("spending conversion accepts leading decimals and clears stale paste errors
     input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
   });
   await expect(page.locator("#results")).toHaveAttribute("data-stale", "");
+  const url = page.url();
+  await period.selectOption("annual");
+  await expect(period).toHaveValue("monthly");
+  await expect(monthly).toHaveAccessibleDescription(/Enter a number/);
+  await expect(page.locator("#results")).toHaveAttribute("data-stale", "");
+  expect(page.url()).toBe(url);
+  await monthly.fill("100");
   await period.selectOption("annual");
   await annual.fill("1200");
   await period.selectOption("monthly");
   await expect(monthly).toHaveValue("100");
   await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
+});
+
+test("invalid spending grouping cannot be converted", async ({ page }) => {
+  await page.goto("./?tax=none&statePension=0");
+  const period = page.getByLabel("Enter spending as");
+  const annual = page.getByLabel("Yearly spending in retirement");
+  const url = page.url();
+  await annual.evaluate((input) => { input.value = "1,5"; });
+  await period.selectOption("monthly");
+  await expect(period).toHaveValue("annual");
+  await expect(annual).toHaveAccessibleDescription(/Enter a number/);
+  await expect(page.locator("#results")).toHaveAttribute("data-stale", "");
+  expect(page.url()).toBe(url);
+  await annual.fill("1500");
+  await period.selectOption("monthly");
+  await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
+});
+
+test("switching spending periods preserves precision and shared results", async ({ page }) => {
+  for (const [annualValue, monthlyValue, target] of [
+    ["35000", "2,916.67", "£875,000"],
+    ["0.5", "0.04", "£13"],
+    ["0.21", "0.02", "£5"],
+  ]) {
+    await page.goto(`./?tax=none&statePension=0&annualSpending=${annualValue}`);
+    const period = page.getByLabel("Enter spending as");
+    const annual = page.getByLabel("Yearly spending in retirement");
+    const monthly = page.getByLabel("Monthly spending in retirement");
+    await expect(page.locator("#stat-fire")).toHaveText(target);
+    await period.selectOption("monthly");
+    await expect(monthly).toHaveValue(monthlyValue);
+    await expect(page.locator("#stat-fire")).toHaveText(target);
+    const shared = page.url();
+    await page.reload();
+    await expect(monthly).toHaveValue(monthlyValue);
+    await expect(page.locator("#stat-fire")).toHaveText(target);
+    expect(page.url()).toBe(shared);
+    for (let i = 0; i < 3; i++) {
+      await period.selectOption("annual");
+      await expect(annual).toHaveValue(annualValue === "35000" ? "35,000" : annualValue);
+      expect(new URL(page.url()).searchParams.get("annualSpending") ?? "35000").toBe(annualValue);
+      await expect(page.locator("#stat-fire")).toHaveText(target);
+      await period.selectOption("monthly");
+    }
+  }
 });
 
 test("monthly spending respects the yearly spending cap", async ({ page }) => {

@@ -1,7 +1,7 @@
 import { coastFire, whatIf } from "./calculator.js";
 import { renderChart } from "./chart.js";
 import { fields } from "./fields.js";
-import { formatMoney, initialValues, readForm, renderForm, restoreForm, setCurrencySymbol, showErrors, syncUrl } from "./form.js";
+import { formatMoney, initialValues, moneyFromUrl, readForm, renderForm, restoreForm, setCurrencySymbol, showErrors, syncUrl } from "./form.js";
 
 const $ = (id) => document.getElementById(id);
 const form = $("calculator-form");
@@ -11,23 +11,48 @@ const touched = new Set();
 let resultsInView = false;
 
 renderForm(form, initialValues());
+restoreSpendingPrecision();
+
+function restoreSpendingPrecision() {
+  const params = new URLSearchParams(window.location.search);
+  const annual = params.get("annualSpending");
+  const monthly = params.get("monthlySpending");
+  if (form.elements.spendingPeriod.value === "monthly" && annual && monthly &&
+      Number.isFinite(Number(annual)) && Number(annual) >= 0 &&
+      Number(annual) <= fields.find((field) => field.id === "annualSpending").max &&
+      Number(monthly) === Number(annual) / 12) {
+    const control = form.elements.monthlySpending;
+    control.dataset.annualValue = annual;
+    control.dataset.exactValue = String(Number(monthly));
+    control.value = formatMoney(moneyFromUrl(String(Math.round(Number(monthly) * 100) / 100)));
+  }
+}
 
 // Carry the spending amount across when switching between yearly and monthly.
-form.elements.spendingPeriod.addEventListener("input", () => {
+form.addEventListener("input", (event) => {
+  if (event.target !== form.elements.spendingPeriod) return;
   const monthly = form.elements.spendingPeriod.value === "monthly";
   const from = form.elements[monthly ? "annualSpending" : "monthlySpending"];
   const to = form.elements[monthly ? "monthlySpending" : "annualSpending"];
-  const raw = from.value.trim().replaceAll(",", "");
-  if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(raw)) return;
-  const amount = monthly ? Math.round(Number(raw) / 12) : Number(raw) * 12;
-  to.value = formatMoney(String(Math.round(amount * 100) / 100));
+  const { values, errors } = readForm(form);
+  if (errors[from.name]) {
+    form.elements.spendingPeriod.value = monthly ? "annual" : "monthly";
+    touched.add(from.name);
+    event.stopPropagation();
+    update();
+    return;
+  }
+  const amount = monthly ? values[from.name] / 12 : Number(from.dataset.annualValue ?? values[from.name] * 12);
+  to.value = formatMoney(moneyFromUrl(String(Math.round(amount * 100) / 100)));
+  to.dataset.exactValue = String(amount);
+  if (monthly) to.dataset.annualValue = String(values[from.name]);
   delete to.dataset.invalidPaste;
-});
+}, true);
 
 // The calculator works in yearly spending.
 function calculatorInputs(values) {
   return values.spendingPeriod === "monthly"
-    ? { ...values, annualSpending: values.monthlySpending * 12 }
+    ? { ...values, annualSpending: Number(form.elements.monthlySpending.dataset.annualValue ?? values.monthlySpending * 12) }
     : values;
 }
 
@@ -345,6 +370,7 @@ function revealLoadedErrors() {
 window.addEventListener("popstate", () => {
   const values = initialValues();
   restoreForm(form, values);
+  restoreSpendingPrecision();
   touched.clear();
   for (const control of form.querySelectorAll("[name]")) touched.add(control.name);
   update();

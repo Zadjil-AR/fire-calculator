@@ -10,7 +10,7 @@ export function formatMoney(raw) {
   return raw.replace(/^-?\d+/, (digits) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ","));
 }
 
-function moneyFromUrl(raw) {
+export function moneyFromUrl(raw) {
   if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(raw)) return raw;
   const [coefficient, exponent] = String(Number(raw)).split("e");
   if (exponent === undefined) return coefficient;
@@ -26,11 +26,13 @@ function moneyFromUrl(raw) {
 
 function rawValue(control, field) {
   const text = control.value.trim();
-  return field.kind === "money" ? text.replaceAll(",", "") : text;
+  return field.kind === "money" ? control.dataset.exactValue ?? text.replaceAll(",", "") : text;
 }
 
 function groupDigits(event) {
   const input = event.target;
+  delete input.dataset.exactValue;
+  delete input.dataset.annualValue;
   const text = input.value;
   if (event.inputType === "insertFromPaste" && input.dataset.invalidPaste) return;
   delete input.dataset.invalidPaste;
@@ -162,6 +164,8 @@ export function restoreForm(form, values) {
     const raw = values[field.id];
     form.elements[field.id].value = field.kind === "money" ? formatMoney(raw) : raw;
     delete form.elements[field.id].dataset.invalidPaste;
+    delete form.elements[field.id].dataset.exactValue;
+    delete form.elements[field.id].dataset.annualValue;
   }
   for (const group of groups) {
     if (isSet(group, values)) form.querySelector(`[data-group="${group.id}"]`).open = true;
@@ -182,7 +186,8 @@ export function readForm(form) {
       continue;
     }
     const invalidMoney = field.kind === "money" && (control.dataset.invalidPaste ||
-      (control.value.trim() && (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(raw) || formatMoney(raw) !== control.value.trim())));
+      (control.value.trim() && (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(control.value.trim().replaceAll(",", "")) ||
+        formatMoney(control.value.trim().replaceAll(",", "")) !== control.value.trim())));
     if (control.validity.badInput || invalidMoney) {
       errors[field.id] = "Enter a number";
       continue;
@@ -230,6 +235,10 @@ export function syncUrl(form) {
     if (control.disabled) continue;
     const raw = rawValue(control, field);
     if (raw !== "" && raw !== defaultValue(field)) params.set(field.id, raw);
+  }
+  if (form.elements.spendingPeriod.value === "monthly" && form.elements.monthlySpending.dataset.annualValue !== undefined) {
+    params.set("monthlySpending", rawValue(form.elements.monthlySpending, fields.find((field) => field.id === "monthlySpending")));
+    params.set("annualSpending", form.elements.monthlySpending.dataset.annualValue);
   }
   const query = params.toString();
   history.replaceState(
