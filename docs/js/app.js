@@ -1,7 +1,7 @@
-import { coastFire } from "./calculator.js";
+import { coastFire, whatIf } from "./calculator.js";
 import { renderChart } from "./chart.js";
 import { fields } from "./fields.js";
-import { initialValues, readForm, renderForm, restoreForm, setCurrencySymbol, showErrors, syncUrl } from "./form.js";
+import { formatMoney, initialValues, moneyFromUrl, readForm, renderForm, restoreForm, setCurrencySymbol, showErrors, syncUrl } from "./form.js";
 
 const $ = (id) => document.getElementById(id);
 const form = $("calculator-form");
@@ -11,6 +11,50 @@ const touched = new Set();
 let resultsInView = false;
 
 renderForm(form, initialValues());
+restoreSpendingPrecision();
+
+function restoreSpendingPrecision() {
+  const params = new URLSearchParams(window.location.search);
+  const annual = params.get("annualSpending");
+  const monthly = params.get("monthlySpending");
+  if (form.elements.spendingPeriod.value === "monthly" && annual && monthly &&
+      Number.isFinite(Number(annual)) && Number(annual) >= 0 &&
+      Number(annual) <= fields.find((field) => field.id === "annualSpending").max &&
+      Number(monthly) === Number(annual) / 12) {
+    const control = form.elements.monthlySpending;
+    control.dataset.annualValue = annual;
+    control.dataset.exactValue = String(Number(monthly));
+    control.value = formatMoney(moneyFromUrl(String(Math.round(Number(monthly) * 100) / 100)));
+  }
+}
+
+// Carry the spending amount across when switching between yearly and monthly.
+form.addEventListener("input", (event) => {
+  if (event.target !== form.elements.spendingPeriod) return;
+  const monthly = form.elements.spendingPeriod.value === "monthly";
+  const from = form.elements[monthly ? "annualSpending" : "monthlySpending"];
+  const to = form.elements[monthly ? "monthlySpending" : "annualSpending"];
+  const { values, errors } = readForm(form);
+  if (errors[from.name]) {
+    form.elements.spendingPeriod.value = monthly ? "annual" : "monthly";
+    touched.add(from.name);
+    event.stopPropagation();
+    update();
+    return;
+  }
+  const amount = monthly ? values[from.name] / 12 : Number(from.dataset.annualValue ?? values[from.name] * 12);
+  to.value = formatMoney(moneyFromUrl(String(Math.round(amount * 100) / 100)));
+  to.dataset.exactValue = String(amount);
+  if (monthly) to.dataset.annualValue = String(values[from.name]);
+  delete to.dataset.invalidPaste;
+}, true);
+
+// The calculator works in yearly spending.
+function calculatorInputs(values) {
+  return values.spendingPeriod === "monthly"
+    ? { ...values, annualSpending: Number(form.elements.monthlySpending.dataset.annualValue ?? values.monthlySpending * 12) }
+    : values;
+}
 
 function formatters() {
   const currency = "GBP";
@@ -50,6 +94,111 @@ function status(state, title, body) {
   $("status").dataset.state = state;
   setText("status-title", title);
   setText("status-body", body);
+}
+
+function formatAge(age) {
+  if (age === null) return "Not by 100";
+  const months = Math.round((age % 1) * 12);
+  return `${Math.floor(age)}${months ? ` years ${months} mo` : ""}`;
+}
+
+function renderWhatIf(values, w, fmt) {
+  const { money } = fmt;
+  const retireAge = values.retirementAge;
+  const monthly = values.spendingPeriod === "monthly";
+  const spend = (yearly) => monthly ? `${money(yearly / 12)}/month` : `${money(yearly)}/year`;
+  const spendOther = (yearly) => monthly ? `${money(yearly)} a year` : `${money(yearly / 12)} a month`;
+  const saving = values.monthlyContribution > 0;
+  const savingText = saving ? `keep saving ${money(values.monthlyContribution)} a month until you retire` : "save nothing more";
+  const vsPlan = (yearly) => {
+    const diff = yearly - values.annualSpending;
+    if (Math.abs(diff) < 0.5) return "the same as you plan";
+    return `${spend(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than you plan`;
+  };
+  const after = (age) => age === null ? "Your pot doesn't get there by 100"
+    : age <= values.currentAge ? "You could already retire" : `In ${duration(age - values.currentAge)}`;
+  const [earlier, atTarget, later] = w.spending;
+  const needed = w.withdrawalRate.needed;
+
+  setText("what-if-intro",
+    `How the picture changes if things turn out differently. These assume you ${savingText}, ` +
+    `and spending is after tax in today's money.`);
+  const card = (id, title, value, note, current = false) => ({ id, title, value, note, current });
+  const spendingCard = (id, title, row, current) =>
+    card(id, title, spend(row.spending), `${spendOther(row.spending)}, ${vsPlan(row.spending)}`, current);
+  const families = [
+    {
+      id: "spending",
+      title: "What you could spend",
+      description: "The most you could spend each year if you retire a year earlier, at your target age, or a year later.",
+      cards: [
+        spendingCard("earlier", `Retire a year earlier, at ${earlier.age}`, earlier),
+        spendingCard("spending", `Retire at ${retireAge} as planned`, atTarget, true),
+        spendingCard("later", `Retire a year later, at ${later.age}`, later),
+      ],
+    },
+    {
+      id: "age",
+      title: "When you could retire",
+      description: "The earliest age your pot covers your spending, and how that moves if you spend more or less.",
+      cards: [
+        card("spend-less", `Spend 10% less (${spend(values.annualSpending * 0.9)})`,
+          formatAge(w.spendLessAge), after(w.spendLessAge)),
+        card("earliest", `Spend as planned (${spend(values.annualSpending)})`,
+          formatAge(w.earliestAge), `${after(w.earliestAge)}, if you ${savingText}`, true),
+        card("spend-more", `Spend 10% more (${spend(values.annualSpending * 1.1)})`,
+          formatAge(w.spendMoreAge), after(w.spendMoreAge)),
+        card("latest", "Worst case: stop saving today and returns are 2% lower",
+          formatAge(w.latestAge), `${after(w.latestAge)}. The latest you'd need to work`),
+      ],
+    },
+    {
+      id: "withdrawals",
+      title: `Drawing from your pot at ${retireAge}`,
+      description: `How hard a ${money(w.pot)} pot would have to work to fund your spending.`,
+      cards: [
+        card("rate", "Withdrawal rate needed",
+          needed === null ? "Not achievable" : percent(needed / 100, 2),
+          needed === 0 ? "Your State Pension and other income cover your spending"
+            : needed === null ? "Your pot can't cover the extra withdrawals before your income starts"
+            : `You assumed ${values.withdrawalRate}%` +
+              (needed <= values.withdrawalRate ? ", so you have headroom" : ", so you'd need to draw more")),
+        card("lasts", "How long your pot lasts",
+          w.lastsUntil === null ? "Beyond 100" : `To age ${Math.floor(w.lastsUntil)}`,
+          `Drawing what you need each year, with ${percent(w.realRate, 2)} growth after inflation`),
+      ],
+    },
+  ];
+  $("what-if-families").replaceChildren(...families.map((family) => {
+    const section = document.createElement("section");
+    section.className = "what-if-family";
+    section.dataset.family = family.id;
+    section.setAttribute("aria-labelledby", `what-if-${family.id}-title`);
+    const heading = Object.assign(document.createElement("h4"), { id: `what-if-${family.id}-title`, textContent: family.title });
+    const description = Object.assign(document.createElement("p"), { className: "what-if-description", textContent: family.description });
+    const list = Object.assign(document.createElement("dl"), { className: "stats" });
+    list.append(...family.cards.map((item) => {
+      const box = document.createElement("div");
+      box.dataset.whatIf = item.id;
+      if (item.current) box.className = "is-current";
+      box.append(...listItems("dt", [item.title]), ...listItems("dd", [item.value]));
+      box.append(Object.assign(document.createElement("dd"), { className: "stat-note", textContent: item.note }));
+      return box;
+    }));
+    section.append(heading, description, list);
+    return section;
+  }));
+
+  setText("returns-spending-head", `Spending you could afford at ${retireAge}`);
+  $("returns-table").replaceChildren(...w.returns.map((row) => {
+    const tr = document.createElement("tr");
+    if (row.change === 0) tr.className = "is-current";
+    const label = `${row.expectedReturn}%${row.change === 0 ? " (yours)" : ` (${row.change > 0 ? "+" : "−"}2%)`}`;
+    tr.append(...listItems("td", row.coastNumber === null ? [label, "–", "–", "–"] : [
+      label, money(row.coastNumber), spend(row.spending), formatAge(row.earliestAge),
+    ]));
+    return tr;
+  }));
 }
 
 function render(values, r, fmt) {
@@ -103,9 +252,7 @@ function render(values, r, fmt) {
   setText("stat-fire-note", r.retirementIncome || r.ongoingTax
     ? `At ${retireAge}, drawing ${money(r.ongoingWithdrawal)}/year once all income has started`
     : `${money(values.annualSpending)} ÷ ${values.withdrawalRate}%`);
-  const extraMonths = Math.round((r.fireAge % 1) * 12);
-  setText("stat-fire-age", r.fireAge === null ? "Not by 100"
-    : `${Math.floor(r.fireAge)}${extraMonths ? ` years ${extraMonths} mo` : ""}`);
+  setText("stat-fire-age", formatAge(r.fireAge));
   const monthlySaving = money(values.monthlyContribution);
   const isSaving = !r.reachedCoast && values.monthlyContribution > 0;
   setText("stat-fire-age-note", r.fireAge === values.currentAge ? "Already reached"
@@ -179,7 +326,9 @@ function update() {
   } else {
     syncUrl(form);
     delete results.dataset.stale;
-    render(values, coastFire(values), fmt);
+    const inputs = calculatorInputs(values);
+    render(inputs, coastFire(inputs), fmt);
+    renderWhatIf(inputs, whatIf(inputs), fmt);
     results.hidden = false;
   }
   summaryBar.hidden = resultsInView || results.hidden;
@@ -221,6 +370,7 @@ function revealLoadedErrors() {
 window.addEventListener("popstate", () => {
   const values = initialValues();
   restoreForm(form, values);
+  restoreSpendingPrecision();
   touched.clear();
   for (const control of form.querySelectorAll("[name]")) touched.add(control.name);
   update();
