@@ -100,8 +100,8 @@ function render(values, r, fmt) {
 
   const gap = r.potWithoutContributions - r.fireNumber;
   setText("stat-fire", money(r.fireNumber));
-  setText("stat-fire-note", r.pensionIncome
-    ? `At ${retireAge}, allowing for ${money(r.pensionIncome)}/year from age ${values.pensionAge}`
+  setText("stat-fire-note", r.retirementIncome || r.ongoingTax
+    ? `At ${retireAge}, drawing ${money(r.ongoingWithdrawal)}/year once all income has started`
     : `${money(values.annualSpending)} ÷ ${values.withdrawalRate}%`);
   const extraMonths = Math.round((r.fireAge % 1) * 12);
   setText("stat-fire-age", r.fireAge === null ? "Not by 100"
@@ -138,12 +138,23 @@ function render(values, r, fmt) {
     })
   );
 
+  const incomeNames = [
+    values.statePension > 0 && `State Pension (age ${values.pensionAge})`,
+    values.otherIncome > 0 && `other income (age ${values.otherIncomeAge})`,
+  ].filter(Boolean);
   $("workings").replaceChildren(
     ...listItems("li", [
       `Growth after inflation: (1 + ${values.expectedReturn}%) ÷ (1 + ${values.inflation}%) − 1 = ${percent(r.realRate, 2)}`,
-      `Ongoing pot: (${money(values.annualSpending)} spending − ${money(r.pensionIncome)} State Pension used) ÷ ${values.withdrawalRate}% = ${money(r.ongoingTarget)}`,
-      `Full FIRE at ${retireAge}: ${money(r.ongoingTarget)} + ${money(r.bridge)} to replace the missing pension for ${Math.max(0, values.pensionAge - retireAge)} years. This reserve assumes zero real growth. The total is capped at the cost of funding all spending without a pension.`,
-      "Full FIRE age is the first month your pot meets the target for retiring then, adjusting the reserve for the time left until State Pension age. Monthly saving stops at Coast FIRE; if you miss Coast FIRE by your target age, the projection assumes you keep saving.",
+      `Yearly withdrawal once all income has started: ${money(r.ongoingWithdrawal)}. With ${money(r.retirementIncome)} State Pension and other income, ` +
+        `less ${money(r.ongoingTax)} income tax, this covers ${money(values.annualSpending)} spending.`,
+      values.tax === "uk"
+        ? `Tax: UK income tax (£12,570 personal allowance, then 20%, 40% and 45%), with bands rising with inflation. ` +
+          `${percent(r.pensionFraction, 0)} of each withdrawal comes from pensions, of which 25% is tax-free. ISA and general savings withdrawals are treated as tax-free.`
+        : "Tax: ignored.",
+      `Ongoing pot: ${money(r.ongoingWithdrawal)} ÷ ${values.withdrawalRate}% = ${money(r.ongoingTarget)}`,
+      `Full FIRE at ${retireAge}: ${money(r.ongoingTarget)} ongoing pot + ${money(r.bridge)} additional funding = ${money(r.fireNumber)}. ` +
+        `This is the minimum of funding the retirement-age withdrawal indefinitely and funding the withdrawal indefinitely at each income-start stage${incomeNames.length ? ` (${incomeNames.join(" and ")})` : ""}, plus the extra withdrawals before that stage, assuming zero real growth for those extra withdrawals.`,
+      "Full FIRE age is the first month your pot meets the target for retiring then, adjusting the stage-funding target for the time left until each income starts. Monthly saving stops at Coast FIRE; if you miss Coast FIRE by your target age, the projection assumes you keep saving.",
       `Coast FIRE number: ${money(r.fireNumber)} ÷ (1 + ${percent(r.realRate, 2)})^${r.years} = ${money(r.coastNumber)}`,
       r.coastNumber === 0
         ? "Progress: no investment is needed to cover the spending gap."

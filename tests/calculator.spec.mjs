@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { coastFire } from "../docs/js/calculator.js";
+import { coastFire, incomeTax, withdrawalNeeded } from "../docs/js/calculator.js";
 import { renderChart } from "../docs/js/chart.js";
 
 const base = {
@@ -49,6 +49,43 @@ test("full FIRE funds the years before pension and can occur after retirement", 
   expect(coastFire({ ...scenario, pensionAge: 59 }).fireAge).toBe(59);
   expect(coastFire({ ...scenario, statePension: 30000, pensionAge: 60 }).fireNumber).toBe(0);
   expect(coastFire({ ...scenario, statePension: 0 }).fireAge).toBeNull();
+});
+
+test("other income reduces the target and is bridged until it starts", () => {
+  const scenario = { ...base, currentAge: 59, expectedReturn: 0, statePension: 10000, pensionAge: 65 };
+  const later = coastFire({ ...scenario, otherIncome: 5000, otherIncomeAge: 62 });
+  expect(later.ongoingTarget).toBe(250000);
+  expect(later.fireNumber).toBe(250000 + 15000 * 2 + 10000 * 3);
+  expect(coastFire({ ...scenario, otherIncome: 5000, otherIncomeAge: 55 }).fireNumber).toBe(300000);
+  expect(coastFire({ ...scenario, otherIncome: 30000, otherIncomeAge: 60 }).fireNumber).toBe(0);
+});
+
+test("later income cannot increase the target", () => {
+  const scenario = { ...base, currentAge: 59, expectedReturn: 0, statePension: 10000, pensionAge: 65 };
+  const withoutOtherIncome = coastFire(scenario).fireNumber;
+  expect(withoutOtherIncome).toBe(425000);
+  for (const otherIncomeAge of [60, 62, 65, 80, 90, 100]) {
+    expect(coastFire({ ...scenario, otherIncome: 5000, otherIncomeAge }).fireNumber)
+      .toBeLessThanOrEqual(withoutOtherIncome);
+  }
+  expect(coastFire({ ...scenario, otherIncome: 5000, otherIncomeAge: 90 }).fireNumber).toBe(425000);
+  expect(coastFire({ ...scenario, pensionAge: 90, otherIncome: 5000, otherIncomeAge: 65 }).fireNumber).toBe(525000);
+});
+
+test("UK income tax grosses up withdrawals by account type", () => {
+  expect([12570, 50270, 100000, 125140, 130000, 150000, 200000].map(incomeTax)).toEqual([0, 7540, 27432, 42516, 44703, 53703, 76203]);
+  expect(withdrawalNeeded(25000, 0)).toBe(25000);
+  expect(withdrawalNeeded(10000, 12548, { tax: "uk", taxableShare: 0.75 })).toBe(0);
+  const gross = withdrawalNeeded(25000, 20000, { tax: "uk", taxableShare: 0.75 });
+  expect(20000 + gross - incomeTax(20000 + 0.75 * gross)).toBeCloseTo(25000, 2);
+
+  const split = { ...base, investmentMode: "split", tax: "uk", pensionSavings: 0, isaSavings: 10000 };
+  expect(coastFire(split).fireNumber).toBe(625000);
+  const pensionOnly = coastFire({ ...split, pensionSavings: 10000, isaSavings: 0 });
+  expect(pensionOnly.pensionFraction).toBe(1);
+  expect(pensionOnly.ongoingWithdrawal).toBeCloseTo((25000 - 2514) / 0.85, 2);
+  expect(pensionOnly.ongoingTax).toBeCloseTo(pensionOnly.ongoingWithdrawal - 25000, 2);
+  expect(coastFire({ ...base, tax: "uk", pensionShare: 100 }).fireNumber).toBeCloseTo(pensionOnly.fireNumber, 2);
 });
 
 test("the payment that reaches Coast FIRE is the last one projected", () => {
@@ -133,30 +170,30 @@ test("the site loads with live Coast FIRE results", async ({ page }) => {
   await expect(page.getByLabel("Current age")).toHaveValue("50");
   await expect(page.getByLabel("Invested today")).toHaveValue("500,000");
   await expect(page.getByLabel("Yearly spending in retirement")).toHaveValue("35,000");
-  await expect(page.locator("#coast-number")).toHaveText("£422,412");
-  await expect(page.locator("#stat-fire")).toHaveText("£649,136");
+  await expect(page.locator("#coast-number")).toHaveText("£451,549");
+  await expect(page.locator("#stat-fire")).toHaveText("£693,911");
   await expect(page.locator("#required-saving")).toBeHidden();
   await page.getByLabel("Invested today").fill("350000");
-  await expect(page.locator("#required-saving")).toContainText("£744 a month");
+  await expect(page.locator("#required-saving")).toContainText("£1,043 a month");
   await expect(page.locator("#status-title")).toHaveText("Not at Coast FIRE yet");
   await expect(page.locator("#chart svg")).toBeVisible();
 
-  await page.getByLabel("Monthly saving (optional)").fill("900");
+  await page.getByLabel("Monthly saving (optional)").fill("1200");
   await expect(page.locator("#status-title")).toHaveText("On track to coast at age 58");
   await expect(page.locator(".marker-label")).toHaveText("Coast at 58");
   await expect(page.locator("#stat-fire-age")).toHaveText("60");
-  await expect(page.locator("#stat-contrib")).toHaveText("£650,016");
-  await expect(page.locator("#stat-contrib-note")).toHaveText("£900 a month for 8 years, then growth only");
-  await expect(page).toHaveURL(/\?currentSavings=350000&monthlyContribution=900$/);
+  await expect(page.locator("#stat-contrib")).toHaveText("£695,150");
+  await expect(page.locator("#stat-contrib-note")).toHaveText("£1,200 a month for 8 years 6 months, then growth only");
+  await expect(page).toHaveURL(/\?currentSavings=350000&monthlyContribution=1200$/);
 
   await page.getByLabel("Invested today").fill("500000");
   await expect(page.locator("#status-title")).toHaveText("You've reached Coast FIRE");
-  await expect(page.locator("#stat-fire-age")).toHaveText("57 years 4 mo");
+  await expect(page.locator("#stat-fire-age")).toHaveText("58 years 4 mo");
   await expect(page.locator("#stat-contrib")).toHaveText("£768,368");
 });
 
 test("split balances replace the total and restore from a shared link", async ({ page }) => {
-  await page.goto("./");
+  await page.goto("./?tax=none");
   await page.getByLabel("Enter investments as").selectOption("split");
   await expect(page.getByLabel("Private or workplace pension")).toHaveValue("300,000");
   await expect(page.getByLabel("ISA", { exact: true })).toHaveValue("100,000");
@@ -174,7 +211,7 @@ test("split balances replace the total and restore from a shared link", async ({
 });
 
 test("assumptions are adjustable and legacy currency links use GBP", async ({ page }) => {
-  await page.goto("./?inflation=0&currency=USD&annualSpending=40000&statePension=0");
+  await page.goto("./?inflation=0&currency=USD&annualSpending=40000&statePension=0&tax=none");
   await expect(page.getByLabel("Inflation")).toBeHidden();
   await page.getByText("Assumptions").click();
   await expect(page.getByLabel("Inflation")).toHaveValue("0");
@@ -188,6 +225,29 @@ test("assumptions are adjustable and legacy currency links use GBP", async ({ pa
   await page.reload();
   await expect(page.getByLabel("Annual State Pension")).toHaveValue("0");
   await expect(page.locator("#stat-fire")).toHaveText("£1,142,857");
+});
+
+test("other income and the tax setting update results and the shared link", async ({ page }) => {
+  await page.goto("./");
+  await page.getByLabel("Other yearly income (optional)").fill("10000");
+  await expect(page.locator("#workings")).toContainText("other income (age 60)");
+  await expect(page).toHaveURL(/\?otherIncome=10000$/);
+  const withTax = await page.locator("#stat-fire").textContent();
+  await page.getByText("Assumptions").click();
+  await page.getByLabel("Tax on retirement income").selectOption("none");
+  await expect(page.locator("#stat-fire")).not.toHaveText(withTax);
+  await expect(page.locator("#workings")).toContainText("Tax: ignored.");
+  await expect(page).toHaveURL(/\?otherIncome=10000&tax=none$/);
+  await page.getByLabel("Enter investments as").selectOption("split");
+  await expect(page.getByLabel("Share held in pensions")).toBeHidden();
+});
+
+test("workings describe additional funding when an intermediate income stage sets the target", async ({ page }) => {
+  await page.goto("./?retirementAge=60&annualSpending=25000&statePension=10000&pensionAge=65&otherIncome=5000&otherIncomeAge=90&withdrawalRate=4&tax=none");
+  await expect(page.locator("#stat-fire")).toHaveText("£425,000");
+  await expect(page.locator("#workings")).toContainText("£250,000 ongoing pot + £175,000 additional funding = £425,000");
+  await expect(page.locator("#workings")).toContainText("funding the withdrawal indefinitely at each income-start stage");
+  await expect(page.locator("#workings")).not.toContainText("This reserve");
 });
 
 test("forward delete can pass a money grouping separator", async ({ page }) => {
@@ -304,6 +364,19 @@ test("age validation exposes dependent errors on commit and rejects decimals", a
   }
 });
 
+test("other income start age is limited to 90", async ({ page }) => {
+  await page.goto("./");
+  const age = page.getByLabel("Other income starts at age");
+  await expect(age).toHaveAttribute("max", "90");
+  await age.fill("90");
+  await age.blur();
+  await expect(age).not.toHaveAttribute("aria-invalid");
+  await age.fill("91");
+  await age.blur();
+  await expect(age).toHaveAccessibleDescription(/90 or less/);
+  await expect(page.locator("#results")).toHaveAttribute("data-stale", "");
+});
+
 test("dependent age errors are exposed on both change and focusout", async ({ page }) => {
   for (const event of ["change", "focusout"]) {
     await page.goto("./");
@@ -369,7 +442,7 @@ test("browser Back restores scenario inputs, results, and the URL fragment", asy
   await page.goBack();
   await expect(page).toHaveURL(/\?monthlyContribution=900$/);
   await expect(page.getByLabel("Monthly saving (optional)")).toHaveValue("900");
-  await expect(page.locator("#stat-fire-age")).toHaveText("57 years 4 mo");
+  await expect(page.locator("#stat-fire-age")).toHaveText("58 years 4 mo");
 });
 
 test("incomplete optional numeric input is invalid rather than zero", async ({ page }) => {
@@ -405,7 +478,7 @@ test.describe("on a phone", () => {
 
     const bar = page.locator("#summary-bar");
     await expect(bar).toBeVisible();
-    await expect(bar).toContainText("£422,412");
+    await expect(bar).toContainText("£451,549");
 
     await page.locator("#results").scrollIntoViewIfNeeded();
     await expect(bar).toBeHidden();
