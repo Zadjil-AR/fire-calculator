@@ -93,7 +93,7 @@ export const groups = [
         kind: "money",
         default: 2900,
         min: 0,
-        max: 100000,
+        max: 1000000 / 12,
         help: "In today's money, after tax. Multiplied by 12 for the yearly figure.",
       },
       {

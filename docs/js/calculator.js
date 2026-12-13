@@ -253,6 +253,7 @@ export function whatIf(inputs) {
     }
     remaining = (remaining - need) * (1 + plan.rate);
   }
+  if (lastsUntil === null && remaining === 0 && plan.needAt(100) > 0) lastsUntil = 100;
 
   const years = retirementAge - currentAge;
   const target = plan.targetAt(retirementAge);

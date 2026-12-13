@@ -113,6 +113,13 @@ test("whatIf finds affordable spending, withdrawal rate, retirement ages and pot
   expect(whatIf({ ...scenario, currentSavings: 10000 }).withdrawalRate.needed).toBeNull();
 });
 
+test("whatIf checks depletion at the age-100 horizon", () => {
+  const scenario = { ...base, currentAge: 59, expectedReturn: 0, currentSavings: 1000000 };
+  expect(whatIf(scenario).lastsUntil).toBe(100);
+  expect(whatIf({ ...scenario, currentSavings: 1000001 }).lastsUntil).toBeNull();
+  expect(whatIf({ ...scenario, statePension: 25000, pensionAge: 100 }).lastsUntil).toBeNull();
+});
+
 test("the payment that reaches Coast FIRE is the last one projected", () => {
   const scenario = { ...base, currentAge: 59, retirementAge: 60, currentSavings: 0,
     annualSpending: 400, expectedReturn: 10, monthlyContribution: 4000 };
@@ -295,6 +302,47 @@ test("spending can be entered monthly and converts when switching", async ({ pag
   await expect(page.getByLabel("Yearly spending in retirement")).toHaveValue("36,000");
   await page.getByLabel("Yearly spending in retirement").fill("35000");
   await expect(page.locator("#stat-fire")).toHaveText(fire);
+});
+
+test("spending conversion accepts leading decimals and clears stale paste errors", async ({ page }) => {
+  await page.goto("./?tax=none&statePension=0");
+  const period = page.getByLabel("Enter spending as");
+  const monthly = page.getByLabel("Monthly spending in retirement");
+  const annual = page.getByLabel("Yearly spending in retirement");
+  await period.selectOption("monthly");
+  await monthly.fill(".5");
+  await period.selectOption("annual");
+  await expect(annual).toHaveValue("6");
+  await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
+
+  await period.selectOption("monthly");
+  await monthly.evaluate((input) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text", "1,5");
+    input.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData }));
+    input.value = "1,5";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
+  });
+  await expect(page.locator("#results")).toHaveAttribute("data-stale", "");
+  await period.selectOption("annual");
+  await annual.fill("1200");
+  await period.selectOption("monthly");
+  await expect(monthly).toHaveValue("100");
+  await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
+});
+
+test("monthly spending respects the yearly spending cap", async ({ page }) => {
+  await page.goto("./?tax=none&statePension=0");
+  await page.getByLabel("Enter spending as").selectOption("monthly");
+  const monthly = page.getByLabel("Monthly spending in retirement");
+  await monthly.fill("83333.33333333333");
+  await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
+  await page.getByLabel("Enter spending as").selectOption("annual");
+  await expect(page.getByLabel("Yearly spending in retirement")).toHaveValue("1,000,000");
+  await expect(page.locator("#results")).not.toHaveAttribute("data-stale");
+  await page.getByLabel("Enter spending as").selectOption("monthly");
+  await monthly.fill("83333.34");
+  await expect(page.locator("#results")).toHaveAttribute("data-stale", "");
 });
 
 test("what if section shows alternative outcomes", async ({ page }) => {

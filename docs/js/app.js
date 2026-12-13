@@ -18,9 +18,10 @@ form.elements.spendingPeriod.addEventListener("input", () => {
   const from = form.elements[monthly ? "annualSpending" : "monthlySpending"];
   const to = form.elements[monthly ? "monthlySpending" : "annualSpending"];
   const raw = from.value.trim().replaceAll(",", "");
-  if (!/^\d+\.?\d*$/.test(raw)) return;
+  if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(raw)) return;
   const amount = monthly ? Math.round(Number(raw) / 12) : Number(raw) * 12;
   to.value = formatMoney(String(Math.round(amount * 100) / 100));
+  delete to.dataset.invalidPaste;
 });
 
 // The calculator works in yearly spending.
