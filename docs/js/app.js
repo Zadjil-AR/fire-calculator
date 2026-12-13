@@ -142,8 +142,6 @@ function render(values, r, fmt) {
     values.statePension > 0 && `State Pension (age ${values.pensionAge})`,
     values.otherIncome > 0 && `other income (age ${values.otherIncomeAge})`,
   ].filter(Boolean);
-  const waitingFor = incomeNames.join(" and ") || "your income";
-
   $("workings").replaceChildren(
     ...listItems("li", [
       `Growth after inflation: (1 + ${values.expectedReturn}%) ÷ (1 + ${values.inflation}%) − 1 = ${percent(r.realRate, 2)}`,
@@ -154,8 +152,9 @@ function render(values, r, fmt) {
           `${percent(r.pensionFraction, 0)} of each withdrawal comes from pensions, of which 25% is tax-free. ISA and general savings withdrawals are treated as tax-free.`
         : "Tax: ignored.",
       `Ongoing pot: ${money(r.ongoingWithdrawal)} ÷ ${values.withdrawalRate}% = ${money(r.ongoingTarget)}`,
-      `Full FIRE at ${retireAge}: ${money(r.ongoingTarget)} + ${money(r.bridge)} to cover the extra withdrawals until ${waitingFor} ${incomeNames.length > 1 ? "start" : "starts"}. This reserve assumes zero real growth. The total is capped at the cost of funding your retirement-age withdrawal indefinitely.`,
-      "Full FIRE age is the first month your pot meets the target for retiring then, adjusting the reserve for the time left until each income starts. Monthly saving stops at Coast FIRE; if you miss Coast FIRE by your target age, the projection assumes you keep saving.",
+      `Full FIRE at ${retireAge}: ${money(r.ongoingTarget)} ongoing pot + ${money(r.bridge)} additional funding = ${money(r.fireNumber)}. ` +
+        `This is the minimum of funding the retirement-age withdrawal indefinitely and funding the withdrawal indefinitely at each income-start stage${incomeNames.length ? ` (${incomeNames.join(" and ")})` : ""}, plus the extra withdrawals before that stage, assuming zero real growth for those extra withdrawals.`,
+      "Full FIRE age is the first month your pot meets the target for retiring then, adjusting the stage-funding target for the time left until each income starts. Monthly saving stops at Coast FIRE; if you miss Coast FIRE by your target age, the projection assumes you keep saving.",
       `Coast FIRE number: ${money(r.fireNumber)} ÷ (1 + ${percent(r.realRate, 2)})^${r.years} = ${money(r.coastNumber)}`,
       r.coastNumber === 0
         ? "Progress: no investment is needed to cover the spending gap."

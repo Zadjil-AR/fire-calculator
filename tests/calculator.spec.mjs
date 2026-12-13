@@ -242,6 +242,14 @@ test("other income and the tax setting update results and the shared link", asyn
   await expect(page.getByLabel("Share held in pensions")).toBeHidden();
 });
 
+test("workings describe additional funding when an intermediate income stage sets the target", async ({ page }) => {
+  await page.goto("./?retirementAge=60&annualSpending=25000&statePension=10000&pensionAge=65&otherIncome=5000&otherIncomeAge=90&withdrawalRate=4&tax=none");
+  await expect(page.locator("#stat-fire")).toHaveText("£425,000");
+  await expect(page.locator("#workings")).toContainText("£250,000 ongoing pot + £175,000 additional funding = £425,000");
+  await expect(page.locator("#workings")).toContainText("funding the withdrawal indefinitely at each income-start stage");
+  await expect(page.locator("#workings")).not.toContainText("This reserve");
+});
+
 test("forward delete can pass a money grouping separator", async ({ page }) => {
   await page.goto("./?currentSavings=1000");
   const savings = page.getByLabel("Invested today");
