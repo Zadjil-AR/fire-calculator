@@ -6,7 +6,7 @@ function defaultValue(field) {
   return String(field.default);
 }
 
-function formatMoney(raw) {
+export function formatMoney(raw) {
   return raw.replace(/^-?\d+/, (digits) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ","));
 }
 
@@ -128,7 +128,8 @@ export function renderForm(form, values) {
 
     if (group.collapsible) {
       form.append(
-        el("details", { class: "group", "data-group": group.id }, el("summary", {}, group.title), body)
+        el("details", { class: "group", "data-group": group.id, open: isSet(group, values) && "" },
+          el("summary", {}, group.title), body)
       );
     } else {
       form.append(
@@ -136,16 +137,22 @@ export function renderForm(form, values) {
       );
     }
   }
-  const { investmentMode } = form.elements;
-  investmentMode.addEventListener("input", () => setInvestmentMode(form));
-  setInvestmentMode(form);
+  for (const id of new Set(fields.filter((field) => field.when).map((field) => field.when[0]))) {
+    form.elements[id].addEventListener("input", () => setConditionalFields(form));
+  }
+  setConditionalFields(form);
 }
 
-function setInvestmentMode(form) {
+function isSet(group, values) {
+  return Boolean(group.openIfSet) && group.fields.some((field) => values[field.id] !== defaultValue(field));
+}
+
+function setConditionalFields(form) {
   for (const field of fields) {
-    if (!field.mode) continue;
+    if (!field.when) continue;
+    const [id, option] = field.when;
     const control = form.elements[field.id];
-    control.disabled = field.mode !== form.elements.investmentMode.value;
+    control.disabled = form.elements[id].value !== option;
     control.closest(".field").hidden = control.disabled;
   }
 }
@@ -156,7 +163,10 @@ export function restoreForm(form, values) {
     form.elements[field.id].value = field.kind === "money" ? formatMoney(raw) : raw;
     delete form.elements[field.id].dataset.invalidPaste;
   }
-  setInvestmentMode(form);
+  for (const group of groups) {
+    if (isSet(group, values)) form.querySelector(`[data-group="${group.id}"]`).open = true;
+  }
+  setConditionalFields(form);
 }
 
 // Returns { values, errors } where errors maps field id to a message.

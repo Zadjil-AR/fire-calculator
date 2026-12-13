@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { coastFire, incomeTax, withdrawalNeeded } from "../docs/js/calculator.js";
+import { coastFire, incomeTax, whatIf, withdrawalNeeded } from "../docs/js/calculator.js";
 import { renderChart } from "../docs/js/chart.js";
 
 const base = {
@@ -86,6 +86,31 @@ test("UK income tax grosses up withdrawals by account type", () => {
   expect(pensionOnly.ongoingWithdrawal).toBeCloseTo((25000 - 2514) / 0.85, 2);
   expect(pensionOnly.ongoingTax).toBeCloseTo(pensionOnly.ongoingWithdrawal - 25000, 2);
   expect(coastFire({ ...base, tax: "uk", pensionShare: 100 }).fireNumber).toBeCloseTo(pensionOnly.fireNumber, 2);
+});
+
+test("whatIf finds affordable spending, withdrawal rate, retirement ages and pot life", () => {
+  const scenario = { ...base, currentAge: 59, expectedReturn: 0, currentSavings: 400000,
+    statePension: 10000, pensionAge: 65 };
+  const w = whatIf(scenario);
+  expect(w.pot).toBe(400000);
+  // Target is (spending − 10,000) ÷ 4% plus 10,000 a year until 65.
+  expect(w.spending.map((row) => row.age)).toEqual([59, 60, 61]);
+  expect(w.spending[0].spending).toBeCloseTo(23600, 1);
+  expect(w.spending[1].spending).toBeCloseTo(24000, 1);
+  expect(w.spending[2].spending).toBeCloseTo(24400, 1);
+  expect(w.withdrawalRate.needed).toBeCloseTo(15000 / 350000 * 100, 6);
+  expect(w.earliestAge).toBe(coastFire(scenario).fireAge);
+  expect(w.lastsUntil).toBeCloseTo(83 + 1 / 3, 6);
+  expect(w.spendLessAge).toBeLessThan(w.earliestAge);
+  expect(w.spendMoreAge).toBeNull();
+  expect(w.returns.map((row) => row.expectedReturn)).toEqual([-2, 0, 2]);
+  expect(w.returns[2].spending).toBeGreaterThan(w.returns[1].spending);
+  expect(whatIf({ ...scenario, monthlyContribution: 1000 }).pot).toBe(412000);
+
+  const covered = whatIf({ ...scenario, statePension: 30000, pensionAge: 60 });
+  expect(covered.withdrawalRate.needed).toBe(0);
+  expect(covered.lastsUntil).toBeNull();
+  expect(whatIf({ ...scenario, currentSavings: 10000 }).withdrawalRate.needed).toBeNull();
 });
 
 test("the payment that reaches Coast FIRE is the last one projected", () => {
@@ -229,6 +254,8 @@ test("assumptions are adjustable and legacy currency links use GBP", async ({ pa
 
 test("other income and the tax setting update results and the shared link", async ({ page }) => {
   await page.goto("./");
+  await expect(page.getByLabel("Other yearly income (optional)")).toBeHidden();
+  await page.getByText("Other income", { exact: true }).click();
   await page.getByLabel("Other yearly income (optional)").fill("10000");
   await expect(page.locator("#workings")).toContainText("other income (age 60)");
   await expect(page).toHaveURL(/\?otherIncome=10000$/);
@@ -244,10 +271,48 @@ test("other income and the tax setting update results and the shared link", asyn
 
 test("workings describe additional funding when an intermediate income stage sets the target", async ({ page }) => {
   await page.goto("./?retirementAge=60&annualSpending=25000&statePension=10000&pensionAge=65&otherIncome=5000&otherIncomeAge=90&withdrawalRate=4&tax=none");
+  await expect(page.locator('[data-group="other-income"]')).toHaveAttribute("open", "");
   await expect(page.locator("#stat-fire")).toHaveText("£425,000");
   await expect(page.locator("#workings")).toContainText("£250,000 ongoing pot + £175,000 additional funding = £425,000");
   await expect(page.locator("#workings")).toContainText("funding the withdrawal indefinitely at each income-start stage");
   await expect(page.locator("#workings")).not.toContainText("This reserve");
+});
+
+test("spending can be entered monthly and converts when switching", async ({ page }) => {
+  await page.goto("./?tax=none&statePension=0");
+  const fire = await page.locator("#stat-fire").textContent();
+  await page.getByLabel("Enter spending as").selectOption("monthly");
+  await expect(page.getByLabel("Yearly spending in retirement")).toBeHidden();
+  const monthly = page.getByLabel("Monthly spending in retirement");
+  await expect(monthly).toHaveValue("2,917");
+  await monthly.fill("3,000");
+  await expect(page.locator("#stat-fire")).toHaveText("£900,000");
+  await expect(page).toHaveURL(/spendingPeriod=monthly&monthlySpending=3000/);
+  await expect(page.locator('[data-what-if="spending"] dd').first()).toContainText("/month");
+  await page.reload();
+  await expect(monthly).toHaveValue("3,000");
+  await page.getByLabel("Enter spending as").selectOption("annual");
+  await expect(page.getByLabel("Yearly spending in retirement")).toHaveValue("36,000");
+  await page.getByLabel("Yearly spending in retirement").fill("35000");
+  await expect(page.locator("#stat-fire")).toHaveText(fire);
+});
+
+test("what if section shows alternative outcomes", async ({ page }) => {
+  await page.goto("./");
+  await expect(page.getByRole("heading", { name: "What if…" })).toBeVisible();
+  await expect(page.locator(".what-if-family h4")).toHaveText([
+    "What you could spend", "When you could retire", "Drawing from your pot at 60", "If investment returns differ",
+  ]);
+  const spending = page.locator('[data-family="spending"] [data-what-if]');
+  expect(await spending.evaluateAll((cards) => cards.map((card) => card.dataset.whatIf))).toEqual(["earlier", "spending", "later"]);
+  await expect(page.locator('[data-what-if="spending"]')).toHaveClass("is-current");
+  await expect(page.locator('[data-what-if="earlier"]')).toContainText("at 59");
+  await expect(page.locator('[data-what-if="later"]')).toContainText("at 61");
+  await expect(page.locator('[data-what-if="rate"] dd').first()).toHaveText("3.57%");
+  await expect(page.locator('[data-what-if="earliest"] dd').first()).toHaveText("58 years 4 mo");
+  await expect(page.locator("#returns-table tr")).toHaveCount(3);
+  await expect(page.locator("#returns-table tr").nth(1)).toContainText("£451,549");
+  await expect(page.locator("#returns-table tr").first()).toContainText("5% (−2%)");
 });
 
 test("forward delete can pass a money grouping separator", async ({ page }) => {
@@ -366,6 +431,7 @@ test("age validation exposes dependent errors on commit and rejects decimals", a
 
 test("other income start age is limited to 90", async ({ page }) => {
   await page.goto("./");
+  await page.getByText("Other income", { exact: true }).click();
   const age = page.getByLabel("Other income starts at age");
   await expect(age).toHaveAttribute("max", "90");
   await age.fill("90");

@@ -4,8 +4,10 @@
 //
 // Field kinds: "money" (currency prefix), "percent", "age", "select".
 // Optional field properties: `help`, `min`, `max`, `optional` (blank means
-// the default), `dependsOn` (field ids), and `validate(value, values)` returning an error or null.
-// Optional group properties: `collapsible` (shown inside <details>), `description`.
+// the default), `dependsOn` (field ids), `validate(value, values)` returning an error or null,
+// and `when: [selectId, option]` to show the field only while that select has that option.
+// Optional group properties: `collapsible` (shown inside <details>), `openIfSet` (start open
+// when any of its fields differs from the default), `description`.
 
 export const groups = [
   {
@@ -42,7 +44,7 @@ export const groups = [
       },
       {
         id: "currentSavings",
-        mode: "total",
+        when: ["investmentMode", "total"],
         label: "Invested today",
         kind: "money",
         default: 500000,
@@ -52,7 +54,7 @@ export const groups = [
       },
       {
         id: "pensionShare",
-        mode: "total",
+        when: ["investmentMode", "total"],
         label: "Share held in pensions",
         kind: "percent",
         default: 60,
@@ -65,16 +67,34 @@ export const groups = [
         ["isaSavings", "ISA", 100000],
         ["generalSavings", "General savings", 100000],
       ].map(([id, label, amount]) => ({
-        id, label, mode: "split", kind: "money", default: amount, min: 0, max: 1000000000,
+        id, label, when: ["investmentMode", "split"], kind: "money", default: amount, min: 0, max: 1000000000,
       })),
       {
+        id: "spendingPeriod",
+        label: "Enter spending as",
+        kind: "select",
+        default: "annual",
+        options: { annual: "A yearly amount", monthly: "A monthly amount" },
+      },
+      {
         id: "annualSpending",
+        when: ["spendingPeriod", "annual"],
         label: "Yearly spending in retirement",
         kind: "money",
         default: 35000,
         min: 0,
         max: 1000000,
         help: "In today's money, after tax.",
+      },
+      {
+        id: "monthlySpending",
+        when: ["spendingPeriod", "monthly"],
+        label: "Monthly spending in retirement",
+        kind: "money",
+        default: 2900,
+        min: 0,
+        max: 100000,
+        help: "In today's money, after tax. Multiplied by 12 for the yearly figure.",
       },
       {
         id: "monthlyContribution",
@@ -107,6 +127,9 @@ export const groups = [
   {
     id: "other-income",
     title: "Other income",
+    collapsible: true,
+    openIfSet: true,
+    description: "Optional. A final salary pension, rental income or other income in retirement.",
     fields: [
       {
         id: "otherIncome",

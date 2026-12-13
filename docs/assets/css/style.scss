@@ -300,3 +300,31 @@ $muted: #a39d92;
 
   @media (min-width: 721px) { display: none; }
 }
+
+/* ---------- What if… ---------- */
+
+.what-if {
+  margin-top: 24px;
+
+  h3 { margin: 0 0 4px; color: #fff; }
+  .what-if-intro { margin: 0 0 12px; color: #d7cfbe; }
+
+  .what-if-family {
+    @extend %card;
+    border-left: 4px solid $coast;
+
+    h4 { margin: 0 0 2px; font-size: 17px; color: #fff; }
+    .what-if-description { margin: 0 0 12px; font-size: 13px; color: $muted; }
+    .stats { margin: 0; }
+    .stats > div { background: rgba(0, 0, 0, .2); }
+    .stats > div.is-current { border-color: rgba($pot, .6); }
+    .stats > div.is-current dd:not(.stat-note) { color: $pot; }
+    .stats dd:not(.stat-note) { font-size: 20px; }
+  }
+
+  .table-scroll { max-height: none; overflow: auto; }
+  table { margin: 0; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; }
+  td:not(:first-child), th:not(:first-child) { text-align: right; }
+  tr.is-current td { color: $pot; }
+}
